@@ -1,10 +1,10 @@
 /* Handwritten device behavior for the generated temperature sensor contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 #include "impl/product_impl.h"
 
-static gb_bridge *g_bridge;
+static gb_device *g_device;
 static int g_temp_c;
 static int g_humidity;
 static uint8_t g_temperature_unit;
@@ -13,8 +13,8 @@ static uint64_t g_last_update_ms;
 
 static void notify_property(uint8_t service_iid, uint8_t property_iid)
 {
-    if (g_bridge) {
-        (void)gb_bridge_notify_property(g_bridge, service_iid, property_iid);
+    if (g_device) {
+        (void)gb_device_notify_property(g_device, service_iid, property_iid);
     }
 }
 
@@ -29,13 +29,13 @@ void set_3_1_TemperatureUnit(uint8_t value) { g_temperature_unit = value; }
 
 uint8_t get_4_2_Battery(void) { return (uint8_t)g_battery; }
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user);
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms);
+void gb_sample_app_setup(gb_device *device, void *user);
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms);
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user)
+void gb_sample_app_setup(gb_device *device, void *user)
 {
     (void)user;
-    g_bridge = bridge;
+    g_device = device;
     g_temp_c = 23;
     g_humidity = 45;
     g_temperature_unit = 1; /* Degrees Celsius */
@@ -43,9 +43,9 @@ void gb_sample_app_setup(gb_bridge *bridge, void *user)
     g_last_update_ms = 0;
 }
 
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms)
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms)
 {
-    (void)bridge;
+    (void)device;
     (void)user;
     if (now_ms - g_last_update_ms < 5000) return;
     g_last_update_ms = now_ms;

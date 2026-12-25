@@ -4,8 +4,8 @@
 #include "gb_model.h"
 #include "product/ProductCreate.h"
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user);
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms);
+void gb_sample_app_setup(gb_device *device, void *user);
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms);
 
 int main(int argc, char **argv)
 {

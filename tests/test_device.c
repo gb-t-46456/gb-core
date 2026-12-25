@@ -1,6 +1,6 @@
 #include "test_util.h"
 
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 #include "gbcore/gb_model.h"
 #include "gbcore/gb_server.h"
 
@@ -13,8 +13,8 @@
 #include <string.h>
 
 /* Handwritten behavior for the generated lighting contract. The generated
- * product contract and bridge are exercised together against a real server. */
-static gb_bridge *g_bridge;
+ * product contract and device are exercised together against a real server. */
+static gb_device *g_device;
 static bool g_light_on;
 static uint8_t g_brightness;
 static uint16_t g_light_on_gradient_time;
@@ -26,8 +26,8 @@ static uint16_t g_err_list;
 
 static void notify_property(uint8_t service_iid, uint8_t property_iid)
 {
-    if (g_bridge) {
-        (void)gb_bridge_notify_property(g_bridge, service_iid, property_iid);
+    if (g_device) {
+        (void)gb_device_notify_property(g_device, service_iid, property_iid);
     }
 }
 
@@ -80,20 +80,19 @@ int main(void)
     CHECK(model != NULL);
 
     gb_server_config config;
-    gb_server_config_init_from_model(&config, model, "Bridge Test Lighting");
+    gb_server_config_init_from_model(&config, model, "Device Test Lighting");
     memset(config.did, 0x11, 11);
-    gb_server *server = gb_server_create(&config, model, NULL, discard_send);
+    gb_device *device = gb_device_create(&config, model, Product_Create,
+                                                NULL, discard_send);
+    CHECK(device != NULL);
+    CHECK(gb_device_product(device) != NULL);
+    gb_server *server = gb_device_server(device);
     CHECK(server != NULL);
-    if (!server) return test_summary("test_bridge");
-
-    gb_bridge *bridge = gb_bridge_create(server, Product_Create);
-    CHECK(bridge != NULL);
-    CHECK(gb_bridge_product(bridge) != NULL);
-    if (!bridge) {
-        gb_server_destroy(server);
-        return test_summary("test_bridge");
+    if (!device || !server) {
+        gb_device_destroy(device);
+        return test_summary("test_device");
     }
-    g_bridge = bridge;
+    g_device = device;
 
     g_light_on = false;
     g_brightness = 100;
@@ -104,7 +103,7 @@ int main(void)
     g_wall_switch_enabled = true;
     g_err_list = 0;
 
-    CHECK(gb_bridge_sync_properties(bridge));
+    CHECK(gb_device_sync_properties(device));
 
     const gb_value *v = gb_model_property_value_const(
         gb_server_model_const(server), 2, 2);
@@ -157,14 +156,13 @@ int main(void)
 
     /* Direct application-side notify reports a changed value. */
     g_brightness = 77;
-    CHECK(gb_bridge_notify_property(bridge, 2, 2));
+    CHECK(gb_device_notify_property(device, 2, 2));
     v = gb_model_property_value_const(gb_server_model_const(server), 2, 2);
     CHECK(v != NULL && v->type == GB_VALUE_UNSIGNED);
     CHECK_INT_EQ(v ? v->as.u : 0, 77);
-    CHECK(!gb_bridge_notify_property(bridge, 9, 9));
+    CHECK(!gb_device_notify_property(device, 9, 9));
 
-    g_bridge = NULL;
-    gb_bridge_destroy(bridge);
-    gb_server_destroy(server);
-    return test_summary("test_bridge");
+    g_device = NULL;
+    gb_device_destroy(device); /* also destroys the owned server */
+    return test_summary("test_device");
 }

@@ -1,14 +1,14 @@
 /* Handwritten device behavior for the generated electric curtain contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 #include "gbcore/gb_platform.h"
 #include "impl/event_occurred.h"
 #include "impl/product_impl.h"
 
 #include <stdio.h>
 
-static gb_bridge *g_bridge;
+static gb_device *g_device;
 static int g_position;          /* 0 closed .. 100 open */
 static int g_target;
 static int g_work_status;       /* 0 pause, 1 opening, 2 closing */
@@ -26,8 +26,8 @@ static bool g_overheat_reported;
 
 static void notify_property(uint8_t service_iid, uint8_t property_iid)
 {
-    if (g_bridge) {
-        (void)gb_bridge_notify_property(g_bridge, service_iid, property_iid);
+    if (g_device) {
+        (void)gb_device_notify_property(g_device, service_iid, property_iid);
     }
 }
 
@@ -145,13 +145,13 @@ void invoke_2_4_JogControl(const uint8_t *jog_direction)
 
 uint16_t get_3_1_ErrList(void) { return g_err_list; }
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user);
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms);
+void gb_sample_app_setup(gb_device *device, void *user);
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms);
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user)
+void gb_sample_app_setup(gb_device *device, void *user)
 {
     (void)user;
-    g_bridge = bridge;
+    g_device = device;
     g_position = 0;
     g_target = 0;
     g_work_status = 0;
@@ -168,7 +168,7 @@ void gb_sample_app_setup(gb_bridge *bridge, void *user)
     g_overheat_reported = false;
 }
 
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms)
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms)
 {
     (void)user;
     if (g_work_status == 0) return;
@@ -210,7 +210,7 @@ void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms)
         notify_property(2, 1);
         g_err_list = 1; /* err-list: motor stall */
         notify_property(3, 1);
-        Product *product = gb_bridge_product(bridge);
+        Product *product = gb_device_product(device);
         if (product) (void)event_3_1_overheat_protection(product);
     }
     if (now_ms - g_motor_start_ms < travel_ms) g_overheat_reported = false;

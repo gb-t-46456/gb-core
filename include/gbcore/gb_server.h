@@ -227,6 +227,12 @@ typedef uint16_t (*gb_property_setter_fn)(void *user, uint8_t service_iid,
 
 typedef struct gb_server gb_server;
 
+/* Low-level runtime construction and model hooks. Device applications do not
+ * use these directly: define the device with model.json, generate code with
+ * gb-device-generator and create the server through gb_device_create()
+ * in gb_device.h (which returns the owned server via gb_device_server()).
+ * These functions remain available for the gbdevice integration layer and
+ * protocol tests. */
 gb_server *gb_server_create(const gb_server_config *config,
                             const gb_model_def *model,
                             void *user, gb_server_send_fn send);
@@ -261,7 +267,9 @@ void gb_server_open_association_window(gb_server *server, uint64_t now_ms,
 void gb_server_close_association_window(gb_server *server);
 void gb_server_factory_reset(gb_server *server, uint64_t now_ms, bool open_window);
 
-/* Local property / event APIs. */
+/* Low-level local property / event APIs used by gbdevice. Device
+ * applications report state changes with gb_device_notify_property() and
+ * generated event functions instead of calling these directly. */
 bool gb_server_set_property(gb_server *server, uint8_t service_iid,
                             uint8_t property_iid, const gb_value *value,
                             bool report);

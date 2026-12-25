@@ -1,4 +1,4 @@
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +19,11 @@
 #include <tinyspec/typedef/status/iot_status.h>
 #include <tinyspec/typedef/xid/codec/xid3_codec.h>
 
-struct gb_bridge {
+struct gb_device {
     gb_server *server;
     const gb_model_def *model;
     Product *product;
+    bool owns_server;
     char did[IOT_DEVICE_ID_LENGTH + 1];
     uint8_t action_services[GB_SERVER_MAX_ACTION_HANDLERS];
     uint8_t action_iids[GB_SERVER_MAX_ACTION_HANDLERS];
@@ -197,25 +198,25 @@ static JsonValue *gb_value_to_json(const gb_property_def *prop,
 /* TinySpec operation helpers                                         */
 /* ------------------------------------------------------------------ */
 
-static const gb_property_def *find_property(const gb_bridge *bridge,
+static const gb_property_def *find_property(const gb_device *device,
                                             uint8_t service_iid,
                                             uint8_t property_iid)
 {
-    return bridge && bridge->model
-        ? gb_model_find_property(bridge->model, service_iid, property_iid)
+    return device && device->model
+        ? gb_model_find_property(device->model, service_iid, property_iid)
         : NULL;
 }
 
-static bool bridge_read_json(gb_bridge *bridge, const gb_property_def *prop,
+static bool device_read_json(gb_device *device, const gb_property_def *prop,
                              JsonValue **out)
 {
     *out = NULL;
-    if (!bridge || !bridge->product || !prop) return false;
+    if (!device || !device->product || !prop) return false;
 
     PropertyOperations *ops = PropertyOperations_New();
     if (!ops) return false;
     PropertyOperation *op = PropertyOperation_NewFrom(
-        bridge->did, (uint16_t)prop->service_iid, (uint16_t)prop->iid);
+        device->did, (uint16_t)prop->service_iid, (uint16_t)prop->iid);
     if (!op) {
         PropertyOperations_Delete(ops);
         return false;
@@ -226,7 +227,7 @@ static bool bridge_read_json(gb_bridge *bridge, const gb_property_def *prop,
         return false;
     }
 
-    Product_TryReadProperties(bridge->product, ops);
+    Product_TryReadProperties(device->product, ops);
     if (op->status == IOT_STATUS_COMPLETED && op->value != NULL) {
         *out = JsonValue_NewFrom(op->value);
     }
@@ -234,16 +235,16 @@ static bool bridge_read_json(gb_bridge *bridge, const gb_property_def *prop,
     return *out != NULL;
 }
 
-static gb_value *bridge_get_property(void *user, uint8_t service_iid,
+static gb_value *device_get_property(void *user, uint8_t service_iid,
                                      uint8_t property_iid)
 {
-    gb_bridge *bridge = (gb_bridge *)user;
-    const gb_property_def *prop = find_property(bridge, service_iid,
+    gb_device *device = (gb_device *)user;
+    const gb_property_def *prop = find_property(device, service_iid,
                                                 property_iid);
     if (!prop) return NULL;
 
     JsonValue *json = NULL;
-    if (!bridge_read_json(bridge, prop, &json)) return NULL;
+    if (!device_read_json(device, prop, &json)) return NULL;
     gb_value *value = json_to_gb_value(prop, json);
     JsonValue_Delete(json);
     return value;
@@ -271,15 +272,15 @@ static uint16_t map_property_status(int status)
     }
 }
 
-static uint16_t bridge_set_property(void *user, uint8_t service_iid,
+static uint16_t device_set_property(void *user, uint8_t service_iid,
                                     uint8_t property_iid,
                                     const gb_value *value)
 {
-    gb_bridge *bridge = (gb_bridge *)user;
-    const gb_property_def *prop = find_property(bridge, service_iid,
+    gb_device *device = (gb_device *)user;
+    const gb_property_def *prop = find_property(device, service_iid,
                                                 property_iid);
     if (!prop) return GB_FEEDBACK_PROPERTY_NOT_FOUND;
-    if (!bridge->product) return GB_FEEDBACK_FORMAT_ERROR;
+    if (!device->product) return GB_FEEDBACK_FORMAT_ERROR;
 
     JsonValue *json = gb_value_to_json(prop, value);
     if (!json) return GB_FEEDBACK_FORMAT_ERROR;
@@ -290,7 +291,7 @@ static uint16_t bridge_set_property(void *user, uint8_t service_iid,
         return GB_FEEDBACK_FORMAT_ERROR;
     }
     PropertyOperation *op = PropertyOperation_NewValue(
-        bridge->did, (uint16_t)prop->service_iid, (uint16_t)prop->iid, json);
+        device->did, (uint16_t)prop->service_iid, (uint16_t)prop->iid, json);
     JsonValue_Delete(json);
     if (!op) {
         PropertyOperations_Delete(ops);
@@ -302,7 +303,7 @@ static uint16_t bridge_set_property(void *user, uint8_t service_iid,
         return GB_FEEDBACK_FORMAT_ERROR;
     }
 
-    Product_TryWriteProperties(bridge->product, ops);
+    Product_TryWriteProperties(device->product, ops);
     int status = op->status;
     PropertyOperations_Delete(ops);
     return map_property_status(status);
@@ -329,27 +330,27 @@ static uint16_t map_action_status(int status)
     }
 }
 
-static uint16_t bridge_invoke_action(void *user, uint8_t service_iid,
+static uint16_t device_invoke_action(void *user, uint8_t service_iid,
                                      uint8_t action_iid,
                                      const gb_value *const *inputs,
                                      size_t input_count,
                                      gb_value **outputs,
                                      size_t output_count)
 {
-    gb_bridge *bridge = (gb_bridge *)user;
-    if (!bridge || !bridge->model || !bridge->product) {
+    gb_device *device = (gb_device *)user;
+    if (!device || !device->model || !device->product) {
         return GB_FEEDBACK_FORMAT_ERROR;
     }
-    const gb_action_def *action = gb_model_find_action(bridge->model,
+    const gb_action_def *action = gb_model_find_action(device->model,
                                                        service_iid,
                                                        action_iid);
-    const gb_service_def *service = gb_model_find_service(bridge->model,
+    const gb_service_def *service = gb_model_find_service(device->model,
                                                           service_iid);
     if (!action || !service) return GB_FEEDBACK_ACTION_NOT_FOUND;
 
     ActionOperation *op = ActionOperation_New();
     if (!op) return GB_FEEDBACK_FORMAT_ERROR;
-    snprintf(op->aid.did, sizeof(op->aid.did), "%s", bridge->did);
+    snprintf(op->aid.did, sizeof(op->aid.did), "%s", device->did);
     op->aid.siid = (uint16_t)service_iid;
     op->aid.iid = (uint16_t)action_iid;
 
@@ -377,7 +378,7 @@ static uint16_t bridge_invoke_action(void *user, uint8_t service_iid,
         JsonValue_Delete(json);
     }
 
-    if (ok) Product_TryInvokeAction(bridge->product, op);
+    if (ok) Product_TryInvokeAction(device->product, op);
 
     uint16_t feedback = ok ? map_action_status(op->status)
                            : GB_FEEDBACK_FORMAT_ERROR;
@@ -411,7 +412,7 @@ static uint16_t bridge_invoke_action(void *user, uint8_t service_iid,
 /* TinySpec -> GB notifications                                       */
 /* ------------------------------------------------------------------ */
 
-static void handle_properties_changed(gb_bridge *bridge, JsonObject *iq)
+static void handle_properties_changed(gb_device *device, JsonObject *iq)
 {
     const char *method = JsonObject_GetStringValue(iq, "method");
     if (!method || strcmp(method, "urn:xiot:properties-changed") != 0) return;
@@ -432,21 +433,21 @@ static void handle_properties_changed(gb_bridge *bridge, JsonObject *iq)
         XID3 id;
         memset(&id, 0, sizeof(id));
         if (XID3_FromString(&id, pid_text) != TINY_RET_OK) continue;
-        if (strcmp(id.did, bridge->did) != 0) continue;
+        if (strcmp(id.did, device->did) != 0) continue;
         if (id.siid > 255u || id.iid > 255u) continue;
 
         const gb_property_def *prop = find_property(
-            bridge, (uint8_t)id.siid, (uint8_t)id.iid);
+            device, (uint8_t)id.siid, (uint8_t)id.iid);
         if (!prop) continue;
         gb_value *gbv = json_to_gb_value(prop, value);
         if (!gbv) continue;
-        (void)gb_server_set_property(bridge->server, prop->service_iid,
+        (void)gb_server_set_property(device->server, prop->service_iid,
                                      prop->iid, gbv, true);
         gb_value_free(gbv);
     }
 }
 
-static void handle_event_occurred(gb_bridge *bridge, JsonObject *payload)
+static void handle_event_occurred(gb_device *device, JsonObject *payload)
 {
     const char *eid_text = JsonObject_GetStringValue(payload, "eid");
     if (!eid_text) return;
@@ -454,13 +455,13 @@ static void handle_event_occurred(gb_bridge *bridge, JsonObject *payload)
     XID3 id;
     memset(&id, 0, sizeof(id));
     if (XID3_FromString(&id, eid_text) != TINY_RET_OK) return;
-    if (strcmp(id.did, bridge->did) != 0) return;
+    if (strcmp(id.did, device->did) != 0) return;
     if (id.siid > 255u || id.iid > 255u) return;
 
     const gb_event_def *event = gb_model_find_event(
-        bridge->model, (uint8_t)id.siid, (uint8_t)id.iid);
+        device->model, (uint8_t)id.siid, (uint8_t)id.iid);
     const gb_service_def *service = gb_model_find_service(
-        bridge->model, (uint8_t)id.siid);
+        device->model, (uint8_t)id.siid);
     if (!event || !service) return;
 
     size_t argc = event->argument_count;
@@ -495,7 +496,7 @@ static void handle_event_occurred(gb_bridge *bridge, JsonObject *payload)
         }
     }
 
-    (void)gb_server_emit_event(bridge->server, (uint8_t)id.siid,
+    (void)gb_server_emit_event(device->server, (uint8_t)id.siid,
                                (uint8_t)id.iid,
                                (const gb_value *const *)argv);
     if (argv) {
@@ -504,15 +505,15 @@ static void handle_event_occurred(gb_bridge *bridge, JsonObject *payload)
     }
 }
 
-static TinyRet bridge_send(JsonObject *root, void *product, void *ctx)
+static TinyRet device_send(JsonObject *root, void *product, void *ctx)
 {
     (void)product;
-    gb_bridge *bridge = (gb_bridge *)ctx;
-    if (!bridge || !root) return TINY_RET_E_NULL_PTR;
+    gb_device *device = (gb_device *)ctx;
+    if (!device || !root) return TINY_RET_E_NULL_PTR;
 
     JsonObject *iq = JsonObject_GetObject(root, "iq");
     if (iq) {
-        handle_properties_changed(bridge, iq);
+        handle_properties_changed(device, iq);
         return TINY_RET_OK;
     }
 
@@ -521,7 +522,7 @@ static TinyRet bridge_send(JsonObject *root, void *product, void *ctx)
         const char *type = JsonObject_GetStringValue(message, "type");
         JsonObject *payload = JsonObject_GetObject(message, "payload");
         if (type && payload && strcmp(type, "event-occurred") == 0) {
-            handle_event_occurred(bridge, payload);
+            handle_event_occurred(device, payload);
         }
         return TINY_RET_OK;
     }
@@ -533,109 +534,134 @@ static TinyRet bridge_send(JsonObject *root, void *product, void *ctx)
 /* Public API                                                         */
 /* ------------------------------------------------------------------ */
 
-gb_bridge *gb_bridge_create(gb_server *server,
-                            gb_bridge_product_factory_fn factory)
+static gb_device *device_attach(gb_server *server,
+                                gb_device_product_factory_fn factory)
 {
     if (!server || !factory) return NULL;
     const gb_server_config *config = gb_server_get_config(server);
     const gb_model_instance *instance = gb_server_model_const(server);
     if (!config || !instance || !instance->def) return NULL;
 
-    gb_bridge *bridge = (gb_bridge *)calloc(1, sizeof(*bridge));
-    if (!bridge) return NULL;
-    bridge->server = server;
-    bridge->model = instance->def;
-    gb_hex_encode(config->did, 11, bridge->did, false);
+    gb_device *device = (gb_device *)calloc(1, sizeof(*device));
+    if (!device) return NULL;
+    device->server = server;
+    device->model = instance->def;
+    gb_hex_encode(config->did, 11, device->did, false);
 
-    Product *product = factory(bridge->did);
+    Product *product = factory(device->did);
     if (!product) {
-        free(bridge);
+        free(device);
         return NULL;
     }
-    bridge->product = product;
+    device->product = product;
 
     snprintf(product->config.did, sizeof(product->config.did), "%s",
-             bridge->did);
+             device->did);
     snprintf(product->config.serialNumber,
-             sizeof(product->config.serialNumber), "%s", bridge->did);
+             sizeof(product->config.serialNumber), "%s", device->did);
     const char *type = config->type_urn[0] != '\0'
         ? config->type_urn
-        : (bridge->model->type_urn ? bridge->model->type_urn : "");
+        : (device->model->type_urn ? device->model->type_urn : "");
     snprintf(product->config.type, sizeof(product->config.type), "%s", type);
-    product->send = bridge_send;
-    product->sendCtx = bridge;
-    product->context = bridge;
+    product->send = device_send;
+    product->sendCtx = device;
+    product->context = device;
 
-    gb_server_set_property_hooks(server, bridge_get_property,
-                                 bridge_set_property, bridge);
+    gb_server_set_property_hooks(server, device_get_property,
+                                 device_set_property, device);
 
     bool ok = true;
-    for (size_t s = 0; s < bridge->model->service_count && ok; ++s) {
-        const gb_service_def *service = &bridge->model->services[s];
+    for (size_t s = 0; s < device->model->service_count && ok; ++s) {
+        const gb_service_def *service = &device->model->services[s];
         for (size_t a = 0; a < service->action_count; ++a) {
-            if (bridge->action_count >= GB_SERVER_MAX_ACTION_HANDLERS ||
+            if (device->action_count >= GB_SERVER_MAX_ACTION_HANDLERS ||
                 !gb_server_set_action_handler(server,
                                               service->iid,
                                               service->actions[a].iid,
-                                              bridge_invoke_action,
-                                              bridge)) {
+                                              device_invoke_action,
+                                              device)) {
                 ok = false;
                 break;
             }
-            bridge->action_services[bridge->action_count] = service->iid;
-            bridge->action_iids[bridge->action_count] =
+            device->action_services[device->action_count] = service->iid;
+            device->action_iids[device->action_count] =
                 service->actions[a].iid;
-            bridge->action_count++;
+            device->action_count++;
         }
     }
     if (!ok) {
-        for (size_t i = 0; i < bridge->action_count; ++i) {
+        for (size_t i = 0; i < device->action_count; ++i) {
             (void)gb_server_set_action_handler(server,
-                                               bridge->action_services[i],
-                                               bridge->action_iids[i],
+                                               device->action_services[i],
+                                               device->action_iids[i],
                                                NULL, NULL);
         }
         gb_server_set_property_hooks(server, NULL, NULL, NULL);
         Product_Delete(product);
-        free(bridge);
+        free(device);
         return NULL;
     }
 
-    return bridge;
+    return device;
 }
 
-void gb_bridge_destroy(gb_bridge *bridge)
+gb_device *gb_device_create(const gb_server_config *config,
+                            const gb_model_def *model,
+                            gb_device_product_factory_fn factory,
+                            void *server_user,
+                            gb_server_send_fn send)
 {
-    if (!bridge) return;
-    if (bridge->server) {
-        gb_server_set_property_hooks(bridge->server, NULL, NULL, NULL);
-        for (size_t i = 0; i < bridge->action_count; ++i) {
-            (void)gb_server_set_action_handler(bridge->server,
-                                               bridge->action_services[i],
-                                               bridge->action_iids[i],
+    if (!config || !model || !factory) return NULL;
+    gb_server *server = gb_server_create(config, model, server_user, send);
+    if (!server) return NULL;
+    gb_device *device = device_attach(server, factory);
+    if (!device) {
+        gb_server_destroy(server);
+        return NULL;
+    }
+    device->owns_server = true;
+    return device;
+}
+
+void gb_device_destroy(gb_device *device)
+{
+    if (!device) return;
+    gb_server *owned_server = device->owns_server ? device->server : NULL;
+    if (device->server) {
+        gb_server_set_property_hooks(device->server, NULL, NULL, NULL);
+        for (size_t i = 0; i < device->action_count; ++i) {
+            (void)gb_server_set_action_handler(device->server,
+                                               device->action_services[i],
+                                               device->action_iids[i],
                                                NULL, NULL);
         }
     }
-    if (bridge->product) Product_Delete(bridge->product);
-    free(bridge);
+    if (device->product) Product_Delete(device->product);
+    if (owned_server) gb_server_destroy(owned_server);
+    free(device);
 }
 
-Product *gb_bridge_product(const gb_bridge *bridge)
+gb_server *gb_device_server(const gb_device *device)
 {
-    return bridge ? bridge->product : NULL;
+    return device ? device->server : NULL;
 }
 
-bool gb_bridge_sync_properties(gb_bridge *bridge)
+Product *gb_device_product(const gb_device *device)
 {
-    if (!bridge || !bridge->server || !bridge->model) return false;
-    gb_model_instance *instance = gb_server_model(bridge->server);
+    return device ? device->product : NULL;
+}
+
+bool gb_device_sync_properties(gb_device *device)
+{
+    if (!device || !device->server || !device->model) return false;
+    gb_model_instance *instance = gb_server_model(device->server);
     if (!instance) return false;
 
-    size_t count = gb_model_property_count(bridge->model);
+    size_t count = gb_model_property_count(device->model);
     for (size_t i = 0; i < count; ++i) {
-        const gb_property_def *prop = gb_model_property_at(bridge->model, i);
+        const gb_property_def *prop = gb_model_property_at(device->model, i);
         if (!prop || !(prop->access & GB_ACCESS_READ)) continue;
-        gb_value *value = bridge_get_property(bridge, prop->service_iid,
+        gb_value *value = device_get_property(device, prop->service_iid,
                                               prop->iid);
         if (!value) continue;
         (void)gb_model_set_property_value(instance, prop->service_iid,
@@ -645,17 +671,17 @@ bool gb_bridge_sync_properties(gb_bridge *bridge)
     return true;
 }
 
-bool gb_bridge_notify_property(gb_bridge *bridge, uint8_t service_iid,
+bool gb_device_notify_property(gb_device *device, uint8_t service_iid,
                                uint8_t property_iid)
 {
-    if (!bridge || !bridge->product) return false;
-    const gb_property_def *prop = find_property(bridge, service_iid,
+    if (!device || !device->product) return false;
+    const gb_property_def *prop = find_property(device, service_iid,
                                                 property_iid);
     if (!prop || !(prop->access & GB_ACCESS_NOTIFY)) return false;
 
     JsonValue *json = NULL;
-    if (!bridge_read_json(bridge, prop, &json)) return false;
-    Product_ChangePropertyValue(bridge->product, (int)prop->service_iid,
+    if (!device_read_json(device, prop, &json)) return false;
+    Product_ChangePropertyValue(device->product, (int)prop->service_iid,
                                 (int)prop->iid, json);
     JsonValue_Delete(json);
     return true;

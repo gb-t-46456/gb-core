@@ -5,7 +5,7 @@ set_target_properties(gb_sample_common PROPERTIES
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF)
 target_include_directories(gb_sample_common PUBLIC common)
-target_link_libraries(gb_sample_common PUBLIC gbbridge gbcore)
+target_link_libraries(gb_sample_common PUBLIC gbdevice gbcore)
 if(GB_BUILD_UDP)
     target_link_libraries(gb_sample_common PUBLIC gbudp)
 endif()

@@ -5,7 +5,7 @@ For every samples/<name>/model.json this script:
   1. runs `gb-device-generator --role=device --lang=c` on the original model
      into samples/<name>/gen/device/c;
   2. generates samples/<name>/gen/gb_model.c/.h from the same JSON model,
-     exposing gb_sample_model_<name>() for gb_server / gb_bridge.
+     exposing gb_sample_model_<name>() for gb_server / gb_device.
 
 The generated files are checked in so the build does not require Node.js,
 gb-device-generator or Python. Re-run this script (or ./gen.sh / gen.bat)

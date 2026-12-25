@@ -1,12 +1,12 @@
 /* Handwritten device behavior for the generated lighting product contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 #include "impl/product_impl.h"
 
 #include <stdio.h>
 
-static gb_bridge *g_bridge;
+static gb_device *g_device;
 static bool g_light_on_off;
 static uint8_t g_brightness;
 static uint16_t g_light_on_gradient_time;
@@ -18,8 +18,8 @@ static uint16_t g_err_list;
 
 static void notify_property(uint8_t service_iid, uint8_t property_iid)
 {
-    if (g_bridge) {
-        (void)gb_bridge_notify_property(g_bridge, service_iid, property_iid);
+    if (g_device) {
+        (void)gb_device_notify_property(g_device, service_iid, property_iid);
     }
 }
 
@@ -60,11 +60,11 @@ void invoke_2_2_DevIdentify(void)
 
 uint16_t get_3_1_ErrList(void) { return g_err_list; }
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user);
-void gb_sample_app_setup(gb_bridge *bridge, void *user)
+void gb_sample_app_setup(gb_device *device, void *user);
+void gb_sample_app_setup(gb_device *device, void *user)
 {
     (void)user;
-    g_bridge = bridge;
+    g_device = device;
     g_light_on_off = false;
     g_brightness = 100;
     g_light_on_gradient_time = 0;

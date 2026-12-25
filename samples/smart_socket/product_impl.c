@@ -1,10 +1,10 @@
 /* Handwritten device behavior for the generated smart socket product contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_bridge.h"
+#include "gbcore/gb_device.h"
 #include "impl/product_impl.h"
 
-static gb_bridge *g_bridge;
+static gb_device *g_device;
 static bool g_on;
 static uint8_t g_default_power_on_status;
 static uint8_t g_alarm_type;
@@ -15,8 +15,8 @@ static uint64_t g_last_power_update_ms;
 
 static void notify_property(uint8_t service_iid, uint8_t property_iid)
 {
-    if (g_bridge) {
-        (void)gb_bridge_notify_property(g_bridge, service_iid, property_iid);
+    if (g_device) {
+        (void)gb_device_notify_property(g_device, service_iid, property_iid);
     }
 }
 
@@ -44,13 +44,13 @@ uint16_t get_5_1_CurrentPower(void) { return g_current_power; }
 bool get_6_1_ChildLockStatus(void) { return g_child_lock_status; }
 void set_6_1_ChildLockStatus(bool value) { g_child_lock_status = value; }
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user);
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms);
+void gb_sample_app_setup(gb_device *device, void *user);
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms);
 
-void gb_sample_app_setup(gb_bridge *bridge, void *user)
+void gb_sample_app_setup(gb_device *device, void *user)
 {
     (void)user;
-    g_bridge = bridge;
+    g_device = device;
     g_on = false;
     g_default_power_on_status = 2;
     g_alarm_type = 0;
@@ -60,9 +60,9 @@ void gb_sample_app_setup(gb_bridge *bridge, void *user)
     g_last_power_update_ms = 0;
 }
 
-void gb_sample_app_tick(gb_bridge *bridge, void *user, uint64_t now_ms)
+void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms)
 {
-    (void)bridge;
+    (void)device;
     (void)user;
     if (now_ms - g_last_power_update_ms < 1000) return;
     g_last_power_update_ms = now_ms;

@@ -305,25 +305,26 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     uint16_t bound_port = gb_udp_local_port(rt.udp);
     config.port = bound_port;
 
-    gb_server *server = gb_server_create(&config, device->model, &rt, sample_send);
+    gb_device *dev = gb_device_create(&config, device->model,
+                                      device->factory, &rt, sample_send);
+    if (!dev) {
+        fprintf(stderr, "failed to create generated device\n");
+        gb_udp_close(rt.udp);
+        if (rt.has_credentials) gb_credentials_free(&rt.credentials);
+        return 1;
+    }
+    gb_server *server = gb_device_server(dev);
     if (!server) {
-        fprintf(stderr, "failed to create gb server\n");
+        fprintf(stderr, "failed to access gb server\n");
+        gb_device_destroy(dev);
         gb_udp_close(rt.udp);
         if (rt.has_credentials) gb_credentials_free(&rt.credentials);
         return 1;
     }
     gb_server_set_log_callback(server, sample_log, &rt);
     gb_server_set_state_callback(server, sample_state, &rt);
-    gb_bridge *bridge = gb_bridge_create(server, device->factory);
-    if (!bridge) {
-        fprintf(stderr, "failed to create device bridge\n");
-        gb_server_destroy(server);
-        gb_udp_close(rt.udp);
-        if (rt.has_credentials) gb_credentials_free(&rt.credentials);
-        return 1;
-    }
-    if (device->setup) device->setup(bridge, device->user);
-    (void)gb_bridge_sync_properties(bridge);
+    if (device->setup) device->setup(dev, device->user);
+    (void)gb_device_sync_properties(dev);
 
     char local_host[64];
     if (!host || !*host) {
@@ -392,7 +393,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
             }
             now = gb_platform_monotonic_ms();
             gb_server_tick(server, now);
-            if (device->tick) device->tick(bridge, device->user, now);
+            if (device->tick) device->tick(dev, device->user, now);
             if (verbose && now - last_print >= 5000) {
                 last_print = now;
                 gb_server_snapshot_get(server, now, &snap);
@@ -407,8 +408,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 
     signal(SIGINT, prev_int ? prev_int : SIG_DFL);
     signal(SIGTERM, prev_term ? prev_term : SIG_DFL);
-    gb_bridge_destroy(bridge);
-    gb_server_destroy(server);
+    gb_device_destroy(dev);
     gb_udp_close(rt.udp);
     if (rt.has_credentials) gb_credentials_free(&rt.credentials);
     printf("stopped.\n");

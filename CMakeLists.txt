@@ -52,7 +52,7 @@ if(NOT TARGET tinycore::tinycore)
 endif()
 
 # ---------------------------------------------------------------------------
-# Dependencies: tiny-spec (generated device model contract + bridge)
+# Dependencies: tiny-spec (generated device model contract + integration)
 # ---------------------------------------------------------------------------
 if(NOT TARGET tinyspec::tinyspec)
     find_package(tinyspec 1.4 QUIET)
@@ -159,23 +159,24 @@ endif()
 gb_apply_warnings(gbcore)
 
 # ---------------------------------------------------------------------------
-# TinySpec bridge (generated device model <-> GB/T 46456 server)
+# TinySpec device integration (generated device model <-> GB/T 46456 server)
 # ---------------------------------------------------------------------------
-add_library(gbbridge src/bridge/gb_bridge.c)
-add_library(gbcore::bridge ALIAS gbbridge)
-set_target_properties(gbbridge PROPERTIES
+add_library(gbdevice src/device/gb_device.c)
+add_library(gbcore::device ALIAS gbdevice)
+set_target_properties(gbdevice PROPERTIES
+        EXPORT_NAME device
         C_STANDARD 99
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF
         POSITION_INDEPENDENT_CODE ON
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR})
-target_include_directories(gbbridge
+target_include_directories(gbdevice
         PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(gbbridge PUBLIC gbcore tinyspec::tinyspec)
-gb_apply_warnings(gbbridge)
+target_link_libraries(gbdevice PUBLIC gbcore tinyspec::tinyspec)
+gb_apply_warnings(gbdevice)
 
 # Optional UDP socket adapter (POSIX sockets / Winsock2). MCU and RTOS targets
 # can omit this module and feed gb_server_handle_datagram() from their own stack.
@@ -183,6 +184,7 @@ if(GB_BUILD_UDP)
     add_library(gbudp src/platform/gb_udp.c)
     add_library(gbcore::udp ALIAS gbudp)
     set_target_properties(gbudp PROPERTIES
+            EXPORT_NAME udp
             C_STANDARD 99
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS OFF
@@ -221,7 +223,7 @@ if(GB_INSTALL)
     include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
 
-    set(GB_INSTALL_TARGETS gbcore gbbridge)
+    set(GB_INSTALL_TARGETS gbcore gbdevice)
     if(GB_BUILD_UDP)
         list(APPEND GB_INSTALL_TARGETS gbudp)
     endif()

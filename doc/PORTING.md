@@ -1,6 +1,6 @@
 # 移植指南（RTOS / MCU / ESP32）
 
-`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发桥接。可选的 `gbbridge`（JSON 物模型 + `gb-device-generator` 生成产品代码的桥接）还会依赖 `tiny-spec` 与 `tiny-core`，但不依赖 `gbudp` 或操作系统 API。
+`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发适配。设备集成统一使用 `gbdevice`（把 `gb-device-generator` 生成的产品代码与 GB 协议栈绑定），它还会依赖 `tiny-spec` 与 `tiny-core`，但不依赖 `gbudp` 或操作系统 API。
 
 ## 1. 平台适配层
 
@@ -52,7 +52,7 @@ target_compile_definitions(my_device PRIVATE GB_PLATFORM_USER)
 
 ### ESP-IDF
 
-ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中把 `src/*.c` 加入 `SRCS`，把 `include` 加入 `INCLUDE_DIRS`，同时加入 tiny-core 的源码与头文件；如果使用 `gbbridge` 与生成的设备代码，还需加入 tiny-spec 的源码/头文件以及 `src/bridge/gb_bridge.c` 和对应 `samples/<name>/gen/` 生成源码。也可以先用 CMake 交叉编译为静态库再链接进固件。
+ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中把 `src/*.c` 加入 `SRCS`，把 `include` 加入 `INCLUDE_DIRS`，同时加入 tiny-core 的源码与头文件；设备集成还需要加入 tiny-spec 的源码/头文件以及 `src/device/gb_device.c` 和对应 `samples/<name>/gen/` 生成源码。也可以先用 CMake 交叉编译为静态库再链接进固件。
 
 目标平台默认 `GB_BUILD_UDP=ON`，但 ESP-IDF/lwIP 环境通常关闭：
 
@@ -65,7 +65,7 @@ set(GB_TINYCORE_DIR "/path/to/tiny-core")
 set(GB_TINYSPEC_DIR "/path/to/tiny-spec")
 ```
 
-`GB_BUILD_UDP=OFF` 时仍会构建 `gbcore`、`gbbridge`（及其 tiny-spec/tiny-core 依赖）与测试套件（含 `test_bridge`），不会构建示例可执行文件；新增核心/桥接功能不得依赖 `gbudp`。若设备不使用生成代码，可只使用 `gbcore` 的 C 物模型结构体，不需要 tiny-spec。
+`GB_BUILD_UDP=OFF` 时仍会构建 `gbcore`、`gbdevice`（及其 tiny-spec/tiny-core 依赖）与测试套件（含 `test_device`），不会构建示例可执行文件；新增核心/设备集成功能不得依赖 `gbudp`。设备集成始终使用生成设备代码 + `gbdevice`。
 
 `gbudp` 依赖 POSIX socket / Winsock；lwIP 或其他网络栈不要构建它。
 
@@ -95,6 +95,14 @@ static void send_to_peer(void *user, const gb_peer *to,
 gb_server_tick(server, gb_platform_monotonic_ms());
 ```
 
+设备入口统一通过 `gb_device_create()` 创建设备（协议栈 + 生成产品代码），再用 `gb_device_server()` 取得 server 指针：
+
+```c
+gb_device *device = gb_device_create(
+    &config, model, Product_Create, ctx, send_to_peer);
+gb_server *server = gb_device_server(device);
+```
+
 典型任务结构（FreeRTOS）：
 
 ```c
@@ -104,11 +112,11 @@ for (;;) {
     if (got_packet)
         gb_server_handle_datagram(server, &from, pkt, pkt_len);
     gb_server_tick(server, gb_platform_monotonic_ms());
-    device_poll(server); /* 可选：传感器/执行器模拟，调用 set_property / emit_event */
+    device_poll(device); /* 可选：更新设备状态并调用 gb_device_notify_property / 生成事件函数 */
 }
 ```
 
-也可以把收包放在独立网络任务中，但需要保证 `gb_server_handle_datagram`、`gb_server_tick` 与本地 `gb_server_set_property` 等调用不会被并发执行（用互斥锁或消息队列串行化到同一任务）。
+也可以把收包放在独立网络任务中，但需要保证 `gb_server_handle_datagram`、`gb_server_tick` 与 `gb_device_notify_property` 等调用不会被并发执行（用互斥锁或消息队列串行化到同一任务）。设备业务只实现 `impl/product_impl.h` 中的读属性、写属性与动作函数，不需要调用 `gb_server_create()`、属性钩子或动作处理器注册接口。
 
 ## 3. 内存与资源
 
@@ -116,8 +124,8 @@ for (;;) {
 - 每个服务端的对端上下文上限为 `GB_SERVER_MAX_PEERS`（默认 8），会话上限 `GB_SERVER_MAX_SESSIONS`（8），ACL 记录上限默认 32（可配置），动作处理器上限 16（`GB_SERVER_MAX_ACTION_HANDLERS`）。
 - 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
 - 物模型以静态常量结构体保存在 flash/rodata，运行时实例只为属性当前值分配 `gb_value`。
-- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应评估 `gb_bridge` 与 TinySpec 开销，或改用纯 `gbcore` C 物模型 API。
-- 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的项目介绍页与二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbbridge` 均不依赖它们。
+- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应通过精简 `model.json`、调整接收缓冲与并发上限来控制内存；设备集成统一使用生成代码 + `gb_device`。
+- 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的项目介绍页与二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbdevice` 均不依赖它们。
 
 ## 4. 凭据与 Attestation
 
@@ -133,7 +141,8 @@ for (;;) {
 - [ ] 提供毫秒级单调时钟，并在主循环/定时任务中定期调用 `gb_server_tick()`。
 - [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
 - [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
-- [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；如使用 JSON 物模型 + 生成代码，确认 `GB_TINYSPEC_DIR` 可找到 tiny-spec 或在 component 中包含其源码。
+- [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认 `GB_TINYSPEC_DIR` 可找到 tiny-spec 或在 component 中包含其源码。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
-- [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；使用生成代码时再验证 `gb_bridge_sync_properties()`、远端写/动作与本地 `gb_bridge_notify_property()` 上报。
+- [ ] 设备入口只调用 `gb_device_create()` 并用 `gb_device_server()` 取得 server，退出时调用 `gb_device_destroy()`。
+- [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；同时验证 `gb_device_sync_properties()`、远端写/动作与本地 `gb_device_notify_property()` 上报。
 - [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；`test_transport` 内置由 `gb-core-swift` 生成的已知答案帧向量用于回归。

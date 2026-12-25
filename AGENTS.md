@@ -8,18 +8,19 @@
 
 - 目标平台：macOS / Windows / Linux、RTOS 与 MCU（ESP32 等）；协议核心只依赖 C99 标准库与可替换的 `gb_platform` 适配层。
 - 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配；其他网络栈直接调用 `gb_server_handle_datagram()`。
-- 提供四个示例设备（调光照明、智能插座、温湿度传感器、电动窗帘），物模型以 `samples/<name>/model.json` 描述，由 `gen.sh` / `gen.bat`（包装 `tools/generate_samples.py`）调用 `gb-device-generator` 生成 TinySpec 设备代码与 GB 物模型表，示例只实现生成的属性/动作契约与设备行为。
-- `third_party/tiny-core` 是必需的构建子模块（凭据 JSON 解析与分配器）；`third_party/tiny-spec` 也是构建子模块，供 `gbbridge` 与示例/测试的生成产品代码使用（`gbcore` 核心库本身不依赖 tiny-spec）。
+- 提供四个示例设备（调光照明、智能插座、温湿度传感器、电动窗帘），物模型以 `samples/<name>/model.json` 描述，由 `gen.sh` / `gen.bat`（包装 `tools/generate_samples.py`）调用 `gb-device-generator` 生成 TinySpec 设备代码与 GB 物模型表，示例只实现生成契约中的读属性、写属性、动作与设备行为。
+- 设备集成只有“生成设备代码 + `gbdevice`”这一条路径：`gb_device_create()` 创建并绑定协议栈与生成产品代码，开发者只需实现 `impl/product_impl.h` 的读写动作函数。
+- `third_party/tiny-core` 是必需的构建子模块（凭据 JSON 解析与分配器）；`third_party/tiny-spec` 也是构建子模块，供 `gbdevice` 与示例/测试的生成产品代码使用（底层 `gbcore` 库本身不直接依赖 tiny-spec）。
 
 ## 硬性约束
 
-1. **C99，可移植**。公共头文件与核心实现只使用 C99 标准库；平台相关代码集中在 `src/platform/`。不使用 POSIX 专有 API 作为核心依赖，不引入第三方运行时（tiny-core、tiny-spec 除外；`gbcore` 核心库只依赖 tiny-core，`gbbridge` 才依赖 tiny-spec）。
+1. **C99，可移植**。公共头文件与核心实现只使用 C99 标准库；平台相关代码集中在 `src/platform/`。不使用 POSIX 专有 API 作为核心依赖，不引入第三方运行时（tiny-core、tiny-spec 除外；`gbcore` 核心库只依赖 tiny-core，`gbdevice` 才依赖 tiny-spec）。设备应用统一经 `gbdevice` + 生成代码接入，不提供手写 C 物模型直连的应用模式。
 2. **平台钩子可替换**。裸机 / RTOS 通过编译宏 `GB_PLATFORM_USER` 提供 `gb_port_random_bytes()` 与 `gb_port_monotonic_ms()`；ESP-IDF 目标已内置 `ESP_PLATFORM` / `ESP32` 分支；desktop 使用 POSIX / Windows 实现。
-3. **可选 UDP 模块**。`GB_BUILD_UDP=OFF` 时必须仍能构建核心库、`gbbridge` 与测试（含 `test_bridge`，测试不依赖 UDP socket）；新增核心/桥接功能不得依赖 `gbudp`。
+3. **可选 UDP 模块**。`GB_BUILD_UDP=OFF` 时必须仍能构建核心库、`gbdevice` 与测试（含 `test_device`，测试不依赖 UDP socket）；新增核心/设备集成功能不得依赖 `gbudp`。
 4. **协议实现对齐共享规范**。参考同工作区 `gb-core-swift` 的协议行为（`Sources/GBStack`、`Sources/GBTransport`、`Sources/GBModel`、`Sources/GBCodec`、`Sources/GBCrypto`、`Sources/GBPairing`）。修改行为需保持两端一致，必要时同步更新 C 测试与文档。
 5. **规格以第 1 部分 Markdown 为准**：`/Users/ouyang/works/gb-t-46456/gb-docs/gb-iot/智能家居互联互通_第1部分_局域网接入要求_12221500_清稿.md`。第 1 部分与第 2 部分操作码 / mDNS 键不一致时以第 1 部分为准。**不要读取 `gb-iot/doc/` 里的 docx（用户明确要求）；只有用户明确核对原件时才动它**。
 6. **物模型 URN 命名空间固定为 `gb-t-46456`**，不要写回 `gb-spec`。
-6.1 **物模型代码生成**：`samples/*/gen/` 全部由 `./gen.sh`（Windows 用 `gen.bat`）生成并随仓库提交，**不要手写修改生成文件**。脚本包装 `python3 tools/generate_samples.py [--only NAME]`，调用 `gb-device-generator --role device --lang c` 直接以原始 `model.json` 生成 `samples/<name>/gen/device/c/`（生成器原生支持 `scaled16/32` + `FORMAT_SCALED16/32`/`Property_SetScale`、`bitmask8/16` + `FORMAT_BITMASK8/16`、`uint8_array`、`timed-write`、`argument`/`scene` 与事件参数，不需要清理或映射模型），并从同一 JSON 生成保留完整 GB 元数据的 `gen/gb_model.c/.h`。修改物模型请改 `model.json` 后重新生成；设备行为写在 `product_impl.c`（实现 `impl/product_impl.h` 声明）与 `main.c` 的少量装配代码中。重新生成需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，可用 `--generator PATH` 或 `$GB_DEVICE_GENERATOR` 指定，工作区中同级的 `../gb-device-generator/dist/cli.js` 也会自动使用）与 Python 3。桥接 API 见 `include/gbcore/gb_bridge.h`（属性 getter/setter、动作自动注册、事件与属性变化通知转发）。
+6.1 **物模型代码生成**：`samples/*/gen/` 全部由 `./gen.sh`（Windows 用 `gen.bat`）生成并随仓库提交，**不要手写修改生成文件**。脚本包装 `python3 tools/generate_samples.py [--only NAME]`，调用 `gb-device-generator --role device --lang c` 直接以原始 `model.json` 生成 `samples/<name>/gen/device/c/`（生成器原生支持 `scaled16/32` + `FORMAT_SCALED16/32`/`Property_SetScale`、`bitmask8/16` + `FORMAT_BITMASK8/16`、`uint8_array`、`timed-write`、`argument`/`scene` 与事件参数，不需要清理或映射模型），并从同一 JSON 生成保留完整 GB 元数据的 `gen/gb_model.c/.h`。修改物模型请改 `model.json` 后重新生成；设备行为写在 `product_impl.c`（实现 `impl/product_impl.h` 声明）与 `main.c` 的少量装配代码中。设备入口只调用 `gb_device_create()`（创建并拥有 server，`gb_device_server()` 取 server，`gb_device_destroy()` 一并释放），应用不直接使用 `gb_server_create()`、属性钩子、动作注册或 `gb_model_*`（仅供 gbdevice 内部与协议测试）。重新生成需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，可用 `--generator PATH` 或 `$GB_DEVICE_GENERATOR` 指定，工作区中同级的 `../gb-device-generator/dist/cli.js` 也会自动使用）与 Python 3。设备集成 API 见 `include/gbcore/gb_device.h`（`gb_device_create()`、属性 getter/setter、动作自动注册、事件与属性变化通知转发）。
 7. **改动实现必须同步文档**：涉及行为或接口时更新 `README.md`、`doc/DESIGN.md`、`doc/PORTING.md` 与本文件。
 8. **`.DS_Store` 与 `build/` 不提交**；shell 命令使用绝对路径或先 `cd` 到本仓库，避免 cwd 漂移写错文件。
 9. **不得破坏工作区其他仓库的未提交改动**（`gb-docs`、`gb-iot-html`、`gb-iot/doc`、`gb-iot/media` 等）。不要提交或推送，除非用户明确要求。
@@ -33,16 +34,16 @@ src/crypto/             SHA-256/HMAC/HKDF/PBKDF2、AES-128-CCM、P-256、SPAKE2+
 src/model/              gb_model.c：设备类型 URN、物模型定义/实例、约束校验、CBOR 模型编码
 src/qr/                 gb_qr.c：附录 E.1 配网二维码、CRC16/IH、旧格式兼容
 src/transport/          gb_transport.c 可靠传输；gb_session.c 安全会话帧
-src/stack/              gb_server.c 核心与传输桥接；gb_server_association.c 关联；
+src/stack/              gb_server.c 核心与传输整合；gb_server_association.c 关联；
                         gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务
-src/bridge/             gb_bridge.c：gb_server 与 TinySpec 生成产品代码桥接（目标 gbbridge）
+src/device/             gb_device.c：生成设备入口（gb_server + TinySpec 生成产品代码，目标 gbdevice）
 src/platform/           gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器
 samples/                四个示例设备（model.json + gen/ 生成代码 + product_impl.c + main.c）与共享运行器（打印二维码网页链接）
 site/                  GitHub Pages 静态站点：index.html 项目介绍与开发者指南；qrcode.html + qrcode.js 客户端生成二维码
 .github/workflows/     pages.yml：push 到 main / 手动触发时部署 site/ 到 GitHub Pages
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
 gen.sh / gen.bat        重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
-tests/                  test_codec / test_crypto / test_transport / test_stack / test_bridge
+tests/                  test_codec / test_crypto / test_transport / test_stack / test_device
 ```
 
 ## 协议实现要点（避免踩坑）
@@ -82,7 +83,7 @@ ctest --test-dir build-sanitize --output-on-failure
 - `test_crypto`：SHA-256/HMAC/HKDF/PBKDF2、RFC 3610 AES-CCM、P-256、SPAKE2+、凭据解析与签名。
 - `test_transport`：传输帧编解码、可靠传输同步/分片/重传/重组、会话帧加解密与重放。
 - `test_stack`：UDP 数据报回环下的完整设备流程与异常分支（产品信息、本地模型分段、关联/Attestation/Provision、ACL/窗口、会话、属性/动作/事件、心跳、恢复出厂）；若检测到 `../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json` 会自动启用凭据相关断言（编译宏 `GB_TEST_CREDENTIALS_JSON`）。
-- `test_bridge`：编译生成照明产品代码，验证 `gb_bridge` 初始属性同步、getter/setter 钩子、动作处理器与 `gb_bridge_notify_property()` 回写 GB 模型。
+- `test_device`：通过 `gb_device_create()` 编译并连接生成照明产品代码，验证初始属性同步、getter/setter 钩子、动作处理器、`gb_device_notify_property()` 回写 GB 模型以及 gb_device 释放其拥有的 server。
 
 示例冒烟运行：
 
@@ -92,4 +93,4 @@ ctest --test-dir build-sanitize --output-on-failure
 
 示例启动时默认打印附录 E.1 二维码网页链接（`--qr-url URL` 可覆盖基础地址），交互式终端输出 OSC 8 可点击链接；网页 `site/qrcode.html?data=...`（也支持 `#data=...`）在浏览器本地生成二维码，不加载第三方资源。站点首页 `site/index.html` 提供 C 协议栈实现介绍、架构、构建测试、集成、物模型生成与移植文档，二者均由 `pages.yml` 部署。
 
-开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增核心源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`（桥接源码属于独立的 `gbbridge` 目标）。
+开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增核心源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`（`gb_device.c` 属于独立的 `gbdevice` 目标）。

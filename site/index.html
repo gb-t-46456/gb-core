@@ -131,7 +131,7 @@
   }
   .hero-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(440px, 0.95fr);
+    grid-template-columns: minmax(0, 0.85fr) minmax(440px, 1.15fr);
     gap: 36px;
     align-items: center;
   }
@@ -529,29 +529,18 @@
 <pre><code>#include "gbcore/stack/device/gb_device.h"
 #include "product/ProductCreate.h"
 
-/* 应用只需实现 product_impl.h 中的
-   读属性、写属性与执行方法 */
-
-/* 读取生成产品的模型元数据来初始化配置 */
-GbProduct *probe =
-    GbProduct_Create("0000000000000000000000");
+/* 应用只需实现 product_impl.h 中的属性读写与动作 */
+GbProduct *probe = GbProduct_Create("0000000000000000000000");
 gb_server_config config;
-gb_server_config_init_from_product(
-    &amp;config, probe, "My Device");
+gb_server_config_init_from_product(&amp;config, probe, "My Device");
 GbProduct_Delete(probe);
 
 gb_device *device = gb_device_create(
-    &amp;config, GbProduct_Create,
-    my_ctx, send_datagram);
+    &amp;config, GbProduct_Create, my_ctx, send_datagram);
 gb_server *server = gb_device_server(device);
 
-/* 收到网络报文 */
-gb_server_handle_datagram(
-    server, &amp;from_peer, data, len);
-
-/* 周期推进协议栈定时器 */
-gb_server_tick(
-    server, gb_platform_monotonic_ms());</code></pre>
+gb_server_handle_datagram(server, &amp;from_peer, data, len);
+gb_server_tick(server, gb_platform_monotonic_ms());</code></pre>
       </aside>
     </div>
   </div>
@@ -713,13 +702,9 @@ gb_server_tick(
           </div>
 <pre><code>git clone https://github.com/gb-t-46456/gb-core.git
 cd gb-core
-
-cmake -S . -B build \
-  -DGB_BUILD_TESTS=ON \
-  -DGB_WARNINGS_AS_ERRORS=ON
+cmake -S . -B build -DGB_BUILD_TESTS=ON -DGB_WARNINGS_AS_ERRORS=ON
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-
 ./build/samples/gb_sample_lighting --verbose</code></pre>
         </div>
         <div class="code-card">
@@ -728,13 +713,10 @@ ctest --test-dir build --output-on-failure
             <span>四个示例共用运行器</span>
           </div>
 <pre><code># 指定端口、口令与 DID
-./build/samples/gb_sample_lighting \
-  --port 46456 --did 00112233445566778899aa \
-  --passcode 13579246805
+./build/samples/gb_sample_lighting --port 46456 --did 00112233445566778899aa --passcode 13579246805
 
 # 启用 Attestation 证书链与签名
-./build/samples/gb_sample_smart_socket \
-  --credentials /path/to/test_credentials.json
+./build/samples/gb_sample_smart_socket --credentials /path/to/test_credentials.json
 
 # 关闭自动探测地址提示，指定二维码公布的地址
 ./build/samples/gb_sample_lighting --host 192.168.1.20
@@ -787,8 +769,7 @@ void set_2_1_LightOnOff(bool value) {
 /* 执行方法 */
 void invoke_2_1_Toggle(void) {
     g_light_on_off = !g_light_on_off;
-    gb_device_notify_property(
-        g_device, 2, 1);
+    gb_device_notify_property(g_device, 2, 1);
 }</code></pre>
         </div>
         <div class="code-card">
@@ -800,32 +781,25 @@ void invoke_2_1_Toggle(void) {
 #include "product/ProductCreate.h"
 
 /* 用临时产品实例读取模型元数据初始化配置 */
-GbProduct *probe =
-    GbProduct_Create("0000000000000000000000");
+GbProduct *probe = GbProduct_Create("0000000000000000000000");
 gb_server_config config;
-gb_server_config_init_from_product(
-    &amp;config, probe, "My Device");
+gb_server_config_init_from_product(&amp;config, probe, "My Device");
 GbProduct_Delete(probe);
 
 /* 创建 GB server 并绑定生成产品代码 */
-gb_device *device = gb_device_create(
-    &amp;config, GbProduct_Create,
-    my_ctx, send_datagram);
+gb_device *device = gb_device_create(&amp;config, GbProduct_Create, my_ctx, send_datagram);
 gb_server *server = gb_device_server(device);
 
 /* 初始化应用状态后同步初始属性 */
 gb_device_sync_properties(device);
 
 /* 收到网络报文 / 周期推进定时器 */
-gb_server_handle_datagram(
-    server, &amp;from, data, len);
-gb_server_tick(
-    server, gb_platform_monotonic_ms());
+gb_server_handle_datagram(server, &amp;from, data, len);
+gb_server_tick(server, gb_platform_monotonic_ms());
 
 /* 本地状态变化 / 生成的事件函数 */
 gb_device_notify_property(device, 2, 1);
-(void)event_3_1_overheat_protection(
-    gb_device_product(device));
+(void)event_3_1_overheat_protection(gb_device_product(device));
 
 /* 销毁 device 时一并释放 server */
 gb_device_destroy(device);</code></pre>

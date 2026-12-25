@@ -213,6 +213,18 @@ typedef uint16_t (*gb_action_handler_fn)(void *user, uint8_t service_iid,
                                          gb_value **outputs,
                                          size_t output_count);
 
+/* Property hooks. The getter returns an owned value (freed by the server) or
+ * NULL to fall back to the stored model value; successful getter results are
+ * synced into the model before reads, reports and event/action defaults.
+ * The setter returns GB_FEEDBACK_SUCCESS (0) or a feedback code; it is invoked
+ * only for remote property writes, after wire validation and before the model
+ * is updated. Local gb_server_set_property() calls never invoke the setter. */
+typedef gb_value *(*gb_property_getter_fn)(void *user, uint8_t service_iid,
+                                           uint8_t property_iid);
+typedef uint16_t (*gb_property_setter_fn)(void *user, uint8_t service_iid,
+                                          uint8_t property_iid,
+                                          const gb_value *value);
+
 typedef struct gb_server gb_server;
 
 gb_server *gb_server_create(const gb_server_config *config,
@@ -233,6 +245,9 @@ const gb_acl_record *gb_server_acl_at(const gb_server *server, size_t index);
 bool gb_server_set_action_handler(gb_server *server, uint8_t service_iid,
                                   uint8_t action_iid,
                                   gb_action_handler_fn handler, void *user);
+void gb_server_set_property_hooks(gb_server *server,
+                                  gb_property_getter_fn getter,
+                                  gb_property_setter_fn setter, void *user);
 
 /* Datagram ingress (UDP adapter or test harness). */
 void gb_server_handle_datagram(gb_server *server, const gb_peer *from,

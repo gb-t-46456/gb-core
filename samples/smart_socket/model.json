@@ -1,0 +1,192 @@
+{
+  "type": "urn:gb-t-46456:device:smart-socket:00006c30:gb:smart-socket:1",
+  "description": "Smart Socket",
+  "services": [
+    {
+      "iid": 1,
+      "type": "urn:gb-t-46456:service:device-info:00000000:gb:smart-socket:1",
+      "description": "Product information",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:firm-version:00000005:gb:smart-socket:1",
+          "description": "Firmware version",
+          "format": "string",
+          "access": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 2,
+      "type": "urn:gb-t-46456:service:on-off:00000001:gb:smart-socket:1",
+      "description": "On-off",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:on:00000065:gb:smart-socket:1",
+          "description": "On-off",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:action:toggle:00000068:gb:smart-socket:1",
+          "description": "On-off state toggle"
+        }
+      ]
+    },
+    {
+      "iid": 3,
+      "type": "urn:gb-t-46456:service:smart-socket:00001401:gb:smart-socket:1",
+      "description": "Smart socket",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:default-power-on-status:00004a42:gb:smart-socket:1",
+          "description": "Default power-on state",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 0,
+              "description": "Off at power-on"
+            },
+            {
+              "value": 1,
+              "description": "On at power-on"
+            },
+            {
+              "value": 2,
+              "description": "Power-off memory"
+            }
+          ]
+        },
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:property:alarm-type:00008efa:gb:smart-socket:1",
+          "description": "Alarm type",
+          "format": "uint8",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 0,
+              "description": "Normal"
+            },
+            {
+              "value": 1,
+              "description": "Overtemperature"
+            },
+            {
+              "value": 2,
+              "description": "Overload"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 4,
+      "type": "urn:gb-t-46456:service:indicator-light:00000009:gb:smart-socket:1",
+      "description": "Indicator light",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:indicator-light-on-off:00000071:gb:smart-socket:1",
+          "description": "Indicator light switch",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 5,
+      "type": "urn:gb-t-46456:service:power-statistics:00001402:gb:smart-socket:1",
+      "description": "Energy statistics",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:current-power:00008ef9:gb:smart-socket:1",
+          "description": "Current power",
+          "format": "uint16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "W",
+          "value-range": [
+            0,
+            3800,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 6,
+      "type": "urn:gb-t-46456:service:child-lock:00000002:gb:smart-socket:1",
+      "description": "Child lock",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:child-lock-status:00000067:gb:smart-socket:1",
+          "description": "Child lock",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Unlock"
+            },
+            {
+              "value": true,
+              "description": "Lock"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

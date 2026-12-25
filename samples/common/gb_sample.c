@@ -109,7 +109,7 @@ static bool parse_uint32(const char *text, uint32_t *out)
 
 int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 {
-    if (!device || !device->model || !device->title) return 2;
+    if (!device || !device->model || !device->title || !device->factory) return 2;
 
     uint16_t port = 0;
     const char *host = NULL;
@@ -226,7 +226,16 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     }
     gb_server_set_log_callback(server, sample_log, &rt);
     gb_server_set_state_callback(server, sample_state, &rt);
-    if (device->setup) device->setup(server, device->user);
+    gb_bridge *bridge = gb_bridge_create(server, device->factory);
+    if (!bridge) {
+        fprintf(stderr, "failed to create device bridge\n");
+        gb_server_destroy(server);
+        gb_udp_close(rt.udp);
+        if (rt.has_credentials) gb_credentials_free(&rt.credentials);
+        return 1;
+    }
+    if (device->setup) device->setup(bridge, device->user);
+    (void)gb_bridge_sync_properties(bridge);
 
     char local_host[64];
     if (!host || !*host) {
@@ -280,7 +289,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
             }
             now = gb_platform_monotonic_ms();
             gb_server_tick(server, now);
-            if (device->tick) device->tick(server, device->user, now);
+            if (device->tick) device->tick(bridge, device->user, now);
             if (verbose && now - last_print >= 5000) {
                 last_print = now;
                 gb_server_snapshot_get(server, now, &snap);
@@ -295,6 +304,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 
     signal(SIGINT, prev_int ? prev_int : SIG_DFL);
     signal(SIGTERM, prev_term ? prev_term : SIG_DFL);
+    gb_bridge_destroy(bridge);
     gb_server_destroy(server);
     gb_udp_close(rt.udp);
     if (rt.has_credentials) gb_credentials_free(&rt.credentials);

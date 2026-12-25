@@ -431,8 +431,7 @@ static void append_read_property(gb_server *server, const gb_property_def *prop,
                                  gb_buf *entries, int *success_count, int *failure_count)
 {
     uint16_t tag = (uint16_t)(((uint16_t)prop->service_iid << 8) | prop->iid);
-    const gb_value *value = gb_model_property_value_const(&server->model,
-                                                           prop->service_iid, prop->iid);
+    const gb_value *value = gb_server_property_value(server, prop);
     gb_buf wire;
     gb_buf_init(&wire);
     bool ok = value && gb_server_encode_value_wire(prop, value, &wire) &&
@@ -655,6 +654,16 @@ static void process_property_write(gb_server *server, uint8_t txid,
                 failure_count++;
             gb_value_free(value);
             continue;
+        }
+        if (server->property_setter) {
+            uint16_t hook_feedback = server->property_setter(server->property_user,
+                                                             cid, pid, value);
+            if (hook_feedback != GB_FEEDBACK_SUCCESS) {
+                if (gb_server_encode_failure_tlv(&failure_entries, item->tag,
+                                                 hook_feedback)) failure_count++;
+                gb_value_free(value);
+                continue;
+            }
         }
         bool set_ok = gb_model_set_property_value(&server->model, cid, pid, value, true);
         gb_value_free(value);
@@ -966,7 +975,7 @@ static void process_action_invoke(gb_server *server, uint8_t txid,
         if (handler_outputs && handler_outputs[i]) {
             value = handler_outputs[i];
         } else {
-            value = gb_model_property_value_const(&server->model, cid, pid);
+            value = gb_server_property_value(server, prop);
             if (!value) {
                 owned = gb_model_default_value(prop);
                 value = owned;

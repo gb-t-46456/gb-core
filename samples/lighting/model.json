@@ -1,0 +1,238 @@
+{
+  "type": "urn:gb-t-46456:device:dimming-lighting:00000000:gb:dimming-lighting:1",
+  "description": "Dimmable Lighting",
+  "services": [
+    {
+      "iid": 1,
+      "type": "urn:gb-t-46456:service:device-info:00000000:gb:dimming-lighting:1",
+      "description": "Product information",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:firm-version:00000005:gb:dimming-lighting:1",
+          "description": "Firmware version",
+          "format": "string",
+          "access": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 2,
+      "type": "urn:gb-t-46456:service:dimmer-light:000007d1:gb:dimming-lighting:1",
+      "description": "Dimmable light",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:light-on-off:0000006e:gb:dimming-lighting:1",
+          "description": "Lighting switch",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        },
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:property:brightness:0000006f:gb:dimming-lighting:1",
+          "description": "Lighting brightness",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "%",
+          "value-range": [
+            1,
+            100,
+            1
+          ]
+        },
+        {
+          "iid": 3,
+          "type": "urn:gb-t-46456:property:light-on-gradient-time:00004a3a:gb:dimming-lighting:1",
+          "description": "Light-on fade-in duration",
+          "format": "scaled16",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "s",
+          "scale": 0.1,
+          "value-range": [
+            0,
+            60000,
+            1
+          ]
+        },
+        {
+          "iid": 4,
+          "type": "urn:gb-t-46456:property:light-off-gradient-time:00004a3b:gb:dimming-lighting:1",
+          "description": "Light fade-out duration",
+          "format": "scaled16",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "s",
+          "scale": 0.1,
+          "value-range": [
+            0,
+            60000,
+            1
+          ]
+        },
+        {
+          "iid": 5,
+          "type": "urn:gb-t-46456:property:trans-time:00000070:gb:dimming-lighting:1",
+          "description": "Fade duration",
+          "format": "scaled16",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "s",
+          "scale": 0.1,
+          "value-range": [
+            0,
+            60000,
+            1
+          ]
+        },
+        {
+          "iid": 6,
+          "type": "urn:gb-t-46456:property:default-power-on-status:00004a42:gb:dimming-lighting:1",
+          "description": "Default power-on state",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 0,
+              "description": "Off at power-on"
+            },
+            {
+              "value": 1,
+              "description": "On at power-on"
+            },
+            {
+              "value": 2,
+              "description": "Power-off memory"
+            }
+          ]
+        },
+        {
+          "iid": 7,
+          "type": "urn:gb-t-46456:property:wall-switch-enabled:00004a43:gb:dimming-lighting:1",
+          "description": "Wall switch toggle mode enable",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:action:toggle:00000068:gb:dimming-lighting:1",
+          "description": "On-off state toggle"
+        },
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:action:dev-identify:00004a39:gb:dimming-lighting:1",
+          "description": "Device identification"
+        }
+      ]
+    },
+    {
+      "iid": 3,
+      "type": "urn:gb-t-46456:service:fault-alert:000007d7:gb:dimming-lighting:1",
+      "description": "Faults and alerts",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:err-list:00004a46:gb:dimming-lighting:1",
+          "description": "Fault list",
+          "format": "bitmask16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "bit": 0,
+              "description": "Overvoltage"
+            },
+            {
+              "bit": 1,
+              "description": "Overcurrent"
+            },
+            {
+              "bit": 2,
+              "description": "Undervoltage"
+            },
+            {
+              "bit": 3,
+              "description": "Undercurrent"
+            },
+            {
+              "bit": 4,
+              "description": "Overload"
+            },
+            {
+              "bit": 5,
+              "description": "Light source open circuit"
+            },
+            {
+              "bit": 6,
+              "description": "Light source short circuit"
+            },
+            {
+              "bit": 7,
+              "description": "Overtemperature"
+            },
+            {
+              "bit": 8,
+              "description": "Internal communication fault"
+            },
+            {
+              "bit": 15,
+              "description": "Other fault"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

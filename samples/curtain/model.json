@@ -1,0 +1,319 @@
+{
+  "type": "urn:gb-t-46456:device:electric-curtain:00003830:gb:electric-curtain:1",
+  "description": "Electric Curtain",
+  "services": [
+    {
+      "iid": 1,
+      "type": "urn:gb-t-46456:service:device-info:00000000:gb:electric-curtain:1",
+      "description": "Product information",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:firm-version:00000005:gb:electric-curtain:1",
+          "description": "Firmware version",
+          "format": "string",
+          "access": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 2,
+      "type": "urn:gb-t-46456:service:curtain:00000700:gb:electric-curtain:1",
+      "description": "Curtain",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:work-status:0000396d:gb:electric-curtain:1",
+          "description": "Work status",
+          "format": "uint8",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 0,
+              "description": "Pause"
+            },
+            {
+              "value": 1,
+              "description": "Opening"
+            },
+            {
+              "value": 2,
+              "description": "Closing"
+            }
+          ]
+        },
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:property:motor-control:0000396e:gb:electric-curtain:1",
+          "description": "Motor control",
+          "format": "uint8",
+          "access": [
+            "argument"
+          ],
+          "value-list": [
+            {
+              "value": 0,
+              "description": "Pause"
+            },
+            {
+              "value": 1,
+              "description": "Open"
+            },
+            {
+              "value": 2,
+              "description": "Close"
+            },
+            {
+              "value": 3,
+              "description": "Open/stop, close/stop"
+            },
+            {
+              "value": 4,
+              "description": "Start/stop"
+            },
+            {
+              "value": 5,
+              "description": "Shut down"
+            }
+          ]
+        },
+        {
+          "iid": 3,
+          "type": "urn:gb-t-46456:property:curtain-speed:0000396f:gb:electric-curtain:1",
+          "description": "Speed level",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 1,
+              "description": "Low speed"
+            },
+            {
+              "value": 2,
+              "description": "Medium speed"
+            },
+            {
+              "value": 3,
+              "description": "High speed"
+            }
+          ]
+        },
+        {
+          "iid": 4,
+          "type": "urn:gb-t-46456:property:curtain-speed-value:00003970:gb:electric-curtain:1",
+          "description": "Stepless speed control",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "%",
+          "value-range": [
+            0,
+            100,
+            1
+          ]
+        },
+        {
+          "iid": 5,
+          "type": "urn:gb-t-46456:property:motor-reverse:00003971:gb:electric-curtain:1",
+          "description": "Motor reverse",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        },
+        {
+          "iid": 6,
+          "type": "urn:gb-t-46456:property:manual-mode:00003972:gb:electric-curtain:1",
+          "description": "Pull-to-start",
+          "format": "bool",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": false,
+              "description": "Off"
+            },
+            {
+              "value": true,
+              "description": "On"
+            }
+          ]
+        },
+        {
+          "iid": 7,
+          "type": "urn:gb-t-46456:property:current-position:00003973:gb:electric-curtain:1",
+          "description": "Current position<br>(Note: 0 means fully closed,<br>100 means fully open)",
+          "format": "uint8",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "%",
+          "value-range": [
+            0,
+            100,
+            1
+          ]
+        },
+        {
+          "iid": 8,
+          "type": "urn:gb-t-46456:property:target-position:00003974:gb:electric-curtain:1",
+          "description": "Set position<br>(Note: 0 means fully closed, <br>100 means fully open)",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "%",
+          "value-range": [
+            0,
+            100,
+            1
+          ]
+        },
+        {
+          "iid": 9,
+          "type": "urn:gb-t-46456:property:jog-direction:00003977:gb:electric-curtain:1",
+          "description": "Jog direction",
+          "format": "uint8",
+          "access": [
+            "argument"
+          ],
+          "value-list": [
+            {
+              "value": 1,
+              "description": "Up"
+            },
+            {
+              "value": 2,
+              "description": "Down"
+            }
+          ]
+        },
+        {
+          "iid": 10,
+          "type": "urn:gb-t-46456:property:travel-time:00003975:gb:electric-curtain:1",
+          "description": "Total run time",
+          "format": "uint16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "s",
+          "value-range": [
+            0,
+            480,
+            1
+          ]
+        },
+        {
+          "iid": 11,
+          "type": "urn:gb-t-46456:property:angle:00003976:gb:electric-curtain:1",
+          "description": "Dimming angle",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "unit": "deg",
+          "value-range": [
+            0,
+            180,
+            1
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:action:curtain-control:0000396d:gb:electric-curtain:1",
+          "description": "Open/close control",
+          "in": [
+            {
+              "piid": 2
+            }
+          ]
+        },
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:action:clear-travel:0000396e:gb:electric-curtain:1",
+          "description": "Clear route"
+        },
+        {
+          "iid": 3,
+          "type": "urn:gb-t-46456:action:adjust-travel:0000396f:gb:electric-curtain:1",
+          "description": "Calibration stroke"
+        },
+        {
+          "iid": 4,
+          "type": "urn:gb-t-46456:action:jog-control:00003970:gb:electric-curtain:1",
+          "description": "Jog control",
+          "in": [
+            {
+              "piid": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 3,
+      "type": "urn:gb-t-46456:service:fault-alert:00000703:gb:electric-curtain:1",
+      "description": "Faults and alerts",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:err-list:00003978:gb:electric-curtain:1",
+          "description": "Fault list",
+          "format": "bitmask16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "bit": 0,
+              "description": "Motor stall"
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:event:overheat-protection:0000396e:gb:electric-curtain:1",
+          "description": "Overtemperature protection"
+        }
+      ]
+    }
+  ]
+}

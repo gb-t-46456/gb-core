@@ -1,0 +1,114 @@
+{
+  "type": "urn:gb-t-46456:device:temperature-humidity-sensor:00005730:gb:temperature-humidity-sensor:1",
+  "description": "Temperature & Humidity Sensor",
+  "services": [
+    {
+      "iid": 1,
+      "type": "urn:gb-t-46456:service:device-info:00000000:gb:temperature-humidity-sensor:1",
+      "description": "Product information",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:firm-version:00000005:gb:temperature-humidity-sensor:1",
+          "description": "Firmware version",
+          "format": "string",
+          "access": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 2,
+      "type": "urn:gb-t-46456:service:environment-data:00000006:gb:temperature-humidity-sensor:1",
+      "description": "Environmental parameters",
+      "properties": [
+        {
+          "iid": 3,
+          "type": "urn:gb-t-46456:property:current-temperature:00000068:gb:temperature-humidity-sensor:1",
+          "description": "Current temperature",
+          "format": "scaled16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "C",
+          "scale": 1.0,
+          "value-range": [
+            -40,
+            100,
+            1
+          ]
+        },
+        {
+          "iid": 4,
+          "type": "urn:gb-t-46456:property:current-humidity:00000069:gb:temperature-humidity-sensor:1",
+          "description": "Current humidity",
+          "format": "scaled16",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "%",
+          "scale": 1.0,
+          "value-range": [
+            0,
+            100,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 3,
+      "type": "urn:gb-t-46456:service:display-unit:00001000:gb:temperature-humidity-sensor:1",
+      "description": "Product display unit",
+      "properties": [
+        {
+          "iid": 1,
+          "type": "urn:gb-t-46456:property:temperature-unit:0000714a:gb:temperature-humidity-sensor:1",
+          "description": "Temperature display unit",
+          "format": "uint8",
+          "access": [
+            "read",
+            "write",
+            "notify"
+          ],
+          "value-list": [
+            {
+              "value": 1,
+              "description": "Degrees Celsius"
+            },
+            {
+              "value": 2,
+              "description": "degF"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "iid": 4,
+      "type": "urn:gb-t-46456:service:battery:00000005:gb:temperature-humidity-sensor:1",
+      "description": "Battery",
+      "properties": [
+        {
+          "iid": 2,
+          "type": "urn:gb-t-46456:property:battery:0000006a:gb:temperature-humidity-sensor:1",
+          "description": "Battery level",
+          "format": "uint8",
+          "access": [
+            "read",
+            "notify"
+          ],
+          "unit": "%",
+          "value-range": [
+            0,
+            100,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

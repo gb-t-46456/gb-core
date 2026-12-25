@@ -9,11 +9,12 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **编解码**：字节序、变长长度、业务 TLV / 嵌套 TLV / TLV8、属性值线上格式、CBOR（本地模型）。
 - **密码学**：SHA-256、HMAC、HKDF、PBKDF2、AES-128-CCM、P-256（ECDH / ECDSA）、SPAKE2+、设备凭据与证书链。
 - **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容旧版 `gb://` 与 `gb-t-46456://add`。
-- **物模型**：C 结构体描述设备/服务/属性/动作/事件，运行时实例与约束校验，CBOR 编码用于本地模型查询。
+- **物模型**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `xiot-codegen` 生成 TinySpec 设备代码，同时生成等价的 GB 物模型表（`gen/gb_model.c/.h`）；运行时实例与约束校验、CBOR 编码用于本地模型查询。
+- **物模型桥接**：`gbbridge`（公开头文件 `gbcore/gb_bridge.h`）把 `gb_server` 的属性读写/动作/事件与 TinySpec 生成的产品代码连接起来，应用只需实现生成契约 `impl/product_impl.h` 中的设备行为。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
 - **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密、MsgID 重放检查。
 - **设备端协议栈**：配置关联（PBKDF → PAKE → Attest → Provision）、ACL 查询/删除、会话建立/关闭、产品信息、本地模型分段查询、属性读写/定时写、动作调用/定时调用、属性上报、事件上报、心跳、配置关联窗口与恢复出厂。
-- **示例设备**：调光照明、智能插座、温湿度传感器、电动窗帘，均带 UDP 命令行运行器与完整物模型。
+- **示例设备**：调光照明、智能插座、温湿度传感器、电动窗帘，均由 JSON 物模型生成代码，示例只实现属性读写、动作与状态模拟。
 
 ## 目录结构
 
@@ -25,20 +26,23 @@ src/model/             物模型定义与实例、约束校验、CBOR 编码
 src/qr/                附录 E.1 配网二维码编解码
 src/transport/         传输帧与可靠传输、安全会话帧
 src/stack/             设备端服务编排（关联、会话、ACL、产品信息、业务）
+src/bridge/             gb_bridge.c：gb_server ↔ TinySpec 生成产品代码桥接
 src/platform/          跨平台平台适配与可选 UDP socket 模块
-samples/               四个示例设备与共享运行器
-tests/                 CTest 测试套件（codec / crypto / transport / stack）
+samples/               四个示例设备：model.json、生成代码 gen/、手写 product_impl.c / main.c
+tools/generate_samples.py  物模型 JSON → xiot-codegen 生成代码 + GB 模型表
+tests/                 CTest 测试套件（codec / crypto / transport / stack / bridge）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
-third_party/tiny-core  必需子模块（凭据 JSON 解析与小内存分配）
-third_party/tiny-spec  参考规范子模块（当前不参与库编译）
+third_party/tiny-core  必需子模块（凭据 JSON 解析、TinySpec 分配器）
+third_party/tiny-spec  必需子模块（TinySpec 产品框架；供 gbbridge 与示例生成代码使用）
 ```
 
 ## 依赖
 
 - C99 编译器与 CMake ≥ 3.16。
-- Git 子模块 `third_party/tiny-core`（构建必需；凭据 JSON 解析使用其 JSON 与分配器接口）。若通过安装包或独立目录提供，可设置 `CMAKE_PREFIX_PATH` 查找 `tinycore`，或设置 `-DGB_TINYCORE_DIR=/path/to/tiny-core`。
-- `third_party/tiny-spec` 作为规范参考保留，可随子模块一并初始化，不参与编译。
+- Git 子模块 `third_party/tiny-core`（构建必需；凭据 JSON 解析与 TinySpec 分配器）。若通过安装包或独立目录提供，可设置 `CMAKE_PREFIX_PATH` 查找 `tinycore`，或设置 `-DGB_TINYCORE_DIR=/path/to/tiny-core`。
+- Git 子模块 `third_party/tiny-spec`（构建 `gbbridge` 与示例生成代码必需；`gbcore` 本身与 `gbudp` 不依赖它）。若通过安装包或独立目录提供，可设置 `CMAKE_PREFIX_PATH` 查找 `tinyspec 1.4`，或设置 `-DGB_TINYSPEC_DIR=/path/to/tiny-spec`。
+- 重新生成示例代码需要 `xiot-codegen`（可用 `--xiot-codegen`、`$XIOT_CODEGEN` 或 PATH 指定）；日常构建使用仓库中已提交的生成代码，无需安装 `xiot-codegen`。
 - `gbudp` 可选模块在 POSIX 使用 socket，在 Windows 使用 Winsock2；不需要网络栈适配器的 MCU 可以关闭它。
 
 初始化子模块：
@@ -75,8 +79,23 @@ ctest --test-dir build-sanitize --output-on-failure
 | `GB_WARNINGS_AS_ERRORS` | `OFF` | 警告视为错误 |
 | `GB_INSTALL` | 顶层工程时为 `ON` | 生成安装与 `find_package(gbcore)` 规则 |
 | `GB_TINYCORE_DIR` | 空（使用子模块） | 指定 tiny-core 源码目录 |
+| `GB_TINYSPEC_DIR` | 空（使用子模块） | 指定 tiny-spec 源码目录 |
 
-安装后可通过 `find_package(gbcore)` 使用 `gbcore::gbcore` 与可选的 `gbcore::udp`。
+安装后可通过 `find_package(gbcore)` 使用 `gbcore::gbcore`、`gbcore::bridge` 与可选的 `gbcore::udp`。
+
+## 物模型 JSON 与代码生成
+
+示例设备的物模型以 JSON 描述（如 `samples/lighting/model.json`），生成流程如下：
+
+1. 编辑 `samples/<name>/model.json`。
+2. 运行 `python3 tools/generate_samples.py [--only <name>]`。
+   - 脚本把 GB 原生格式映射为 `xiot-codegen` 可接受的格式（`scaled16/32` → 对应整数、`bitmask8/16` → 无符号整数、`uint8_array` → `string`），并去掉生成器不支持的 `["argument"]` 访问、位图值列表描述与事件参数后交给 `xiot-codegen --role=device --lang=c`；
+   - 生成的 TinySpec 产品代码写入 `samples/<name>/gen/device/c/`（产品工厂 `Product_Create`、处理器、`impl/product_impl.h` 契约、事件/动作结果封装）；
+   - 脚本同时从原始 `model.json` 生成保留完整 GB 元数据（格式、访问位、缩放、范围、值列表、单位、动作/事件参数）的 `gen/gb_model.c/.h`，并把无参动作原型规范化为 `(void)` 以通过严格 C99 告警。
+3. 实现 `gen/device/c/impl/product_impl.h` 中声明的属性 getter/setter 与动作函数（参考各示例的 `product_impl.c`），并在 `setup` 中绑定状态；局部状态变化用 `gb_bridge_notify_property()` 上报，事件使用生成的事件函数（如 `event_3_1_overheat_protection()`）。
+4. `main.c` 只需提供生成的产品工厂（`Product_Create`）、GB 模型工厂（`gb_sample_model_<name>()`）以及 `setup` / `tick` 回调。
+
+生成代码随仓库提交，构建和运行示例不需要 `xiot-codegen`；修改物模型后重新运行生成脚本并连同 `gen/` 一起提交。`gb_bridge` 通过 TinySpec 属性读写、动作调用、事件通知和属性变化通知完成两套模型的转换，不依赖 `gbudp`。
 
 ## 示例设备
 
@@ -110,7 +129,9 @@ ctest --test-dir build-sanitize --output-on-failure
 - `gb_sample_lighting`：`dimming-lighting`，支持开关、亮度、渐变时间、默认上电状态、动作 `toggle` / `dev-identify`。
 - `gb_sample_smart_socket`：`smart-socket`，支持开关动作、指示灯、功率统计与告警、童锁，周期模拟功率变化。
 - `gb_sample_temperature_sensor`：`temperature-humidity-sensor`，周期模拟温湿度与电量变化并自动上报。
-- `gb_sample_curtain`：`electric-curtain`，支持开/关/暂停/点动、位置百分比、运行时间与限位模拟。
+- `gb_sample_curtain`：`electric-curtain`，支持开/关/暂停/点动、位置百分比、运行时间与限位模拟，以及过热保护事件。
+
+各示例目录结构一致：`model.json` 为物模型源文件，`gen/` 为生成代码，`product_impl.c` 实现生成的属性/动作契约与设备状态，`main.c` 仅装配模型、产品工厂与回调。共享运行器在创建 `gb_server` 后创建 `gb_bridge`，调用 `setup`、同步初始属性，再把 `gb_bridge *` 传给 `tick` 回调。
 
 无凭据模式下协议栈仍可完成普通关联与会话，但不会响应证书链签名（Attestation）；传入 `--credentials` 后启用。
 
@@ -147,11 +168,36 @@ gb_server_emit_event(server, 2, 1, NULL);
 
 应用只需提供 `gb_server_send_fn` 与平台钩子，协议栈会自行维护每个对端的可靠传输、会话加密、关联窗口、ACL 与业务状态。完整示例见 `samples/`。
 
+使用 JSON 物模型与生成产品代码时，在 `gb_server` 创建后增加桥接：
+
+```c
+#include "gbcore/gb_bridge.h"
+#include "product/ProductCreate.h" /* 生成代码的 gen/device/c 目录 */
+
+gb_bridge *bridge = gb_bridge_create(server, Product_Create);
+if (!bridge) { /* 处理失败 */ }
+
+/* setup 中初始化应用状态后，再同步到 GB 模型（不触发上报）： */
+gb_bridge_sync_properties(bridge);
+
+/* 应用状态变化时，通过生成的 getter 读取并上报： */
+gb_bridge_notify_property(bridge, 2, 1);
+
+/* 事件： */
+(void)event_3_1_overheat_protection(gb_bridge_product(bridge));
+
+/* 销毁时先销毁 bridge，再销毁 server： */
+gb_bridge_destroy(bridge);
+gb_server_destroy(server);
+```
+
+`gb_bridge` 会为物模型中的每个动作自动注册处理器，并安装属性 getter/setter 钩子：属性读走 TinySpec 生成的 `onGet`，远端写走 `onSet`，动作入参/出参按物模型参数 URN 映射到 TinySpec 的 piid，TinySpec 的 `properties-changed` / `event-occurred` 通知再转发为 GB 本地属性更新/上报与事件上报。注意 `gb_bridge` 依赖 `tinyspec::tinyspec`（CMake 目标 `gbcore::bridge`），核心 `gbcore` 仍不依赖 TinySpec。
+
 ## 文档
 
 - [doc/DESIGN.md](doc/DESIGN.md)：模块划分、协议分层、状态机与实现要点。
 - [doc/PORTING.md](doc/PORTING.md)：平台适配、ESP32 / RTOS / MCU 集成、资源与裁减建议。
-- [AGENTS.md](AGENTS.md)：仓库约束与开发约定。
+- [AGENTS.md](AGENTS.md)：仓库约束、物模型生成流程与开发约定。
 
 ## 规范参考
 

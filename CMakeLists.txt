@@ -19,6 +19,8 @@ option(GB_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 set(GB_TINYCORE_DIR "" CACHE PATH
         "Path to a tiny-core source tree (default: third_party/tiny-core)")
+set(GB_TINYSPEC_DIR "" CACHE PATH
+        "Path to a tiny-spec source tree (default: third_party/tiny-spec)")
 
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_C_STANDARD 99)
@@ -47,6 +49,30 @@ if(NOT TARGET tinycore::tinycore)
     set(TINYCORE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(TINYCORE_INSTALL ${GB_INSTALL} CACHE BOOL "" FORCE)
     add_subdirectory("${GB_TINYCORE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/tiny-core")
+endif()
+
+# ---------------------------------------------------------------------------
+# Dependencies: tiny-spec (generated device model contract + bridge)
+# ---------------------------------------------------------------------------
+if(NOT TARGET tinyspec::tinyspec)
+    find_package(tinyspec 1.4 QUIET)
+endif()
+if(NOT TARGET tinyspec::tinyspec)
+    if(GB_TINYSPEC_DIR)
+        set(GB_TINYSPEC_ROOT "${GB_TINYSPEC_DIR}")
+    else()
+        set(GB_TINYSPEC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tiny-spec")
+    endif()
+    if(NOT EXISTS "${GB_TINYSPEC_ROOT}/CMakeLists.txt")
+        message(FATAL_ERROR
+                "tiny-spec was not found. Install it, set CMAKE_PREFIX_PATH, or point "
+                "GB_TINYSPEC_DIR at a tiny-spec source tree (looked in ${GB_TINYSPEC_ROOT}).")
+    endif()
+    set(TINYSPEC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(TINYSPEC_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+    set(TINYSPEC_INSTALL ${GB_INSTALL} CACHE BOOL "" FORCE)
+    set(TINYSPEC_ENABLE_SANITIZERS ${GB_ENABLE_SANITIZERS} CACHE BOOL "" FORCE)
+    add_subdirectory("${GB_TINYSPEC_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/tiny-spec")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -132,6 +158,25 @@ endif()
 
 gb_apply_warnings(gbcore)
 
+# ---------------------------------------------------------------------------
+# TinySpec bridge (generated device model <-> GB/T 46456 server)
+# ---------------------------------------------------------------------------
+add_library(gbbridge src/bridge/gb_bridge.c)
+add_library(gbcore::bridge ALIAS gbbridge)
+set_target_properties(gbbridge PROPERTIES
+        C_STANDARD 99
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+        POSITION_INDEPENDENT_CODE ON
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+target_include_directories(gbbridge
+        PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(gbbridge PUBLIC gbcore tinyspec::tinyspec)
+gb_apply_warnings(gbbridge)
+
 # Optional UDP socket adapter (POSIX sockets / Winsock2). MCU and RTOS targets
 # can omit this module and feed gb_server_handle_datagram() from their own stack.
 if(GB_BUILD_UDP)
@@ -176,7 +221,7 @@ if(GB_INSTALL)
     include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
 
-    set(GB_INSTALL_TARGETS gbcore)
+    set(GB_INSTALL_TARGETS gbcore gbbridge)
     if(GB_BUILD_UDP)
         list(APPEND GB_INSTALL_TARGETS gbudp)
     endif()

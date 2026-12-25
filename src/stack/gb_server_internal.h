@@ -153,6 +153,9 @@ struct gb_server {
     gb_acl_record acl[GB_SERVER_MAX_ACL_RECORDS];
     size_t acl_count;
     gb_action_handler handlers[GB_SERVER_MAX_ACTION_HANDLERS];
+    gb_property_getter_fn property_getter;
+    gb_property_setter_fn property_setter;
+    void *property_user;
 
     bool window_open;
     bool has_window_deadline;
@@ -198,6 +201,11 @@ bool gb_server_encode_business_tlv(gb_buf *out, uint16_t tag,
 bool gb_server_encode_failure_tlv(gb_buf *out, uint16_t tag, uint16_t feedback);
 bool gb_server_encode_value_wire(const gb_property_def *def,
                                  const gb_value *value, gb_buf *out);
+/* Returns the live property value, invoking the getter hook when installed and
+ * syncing valid getter results into the model. The returned value is owned by
+ * the server model and remains valid until the next model mutation. */
+const gb_value *gb_server_property_value(gb_server *server,
+                                         const gb_property_def *def);
 void gb_server_report_property_internal(gb_server *server,
                                         const gb_property_def *def);
 

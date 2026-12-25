@@ -934,6 +934,16 @@ bool gb_server_set_action_handler(gb_server *server, uint8_t service_iid,
     return false;
 }
 
+void gb_server_set_property_hooks(gb_server *server,
+                                  gb_property_getter_fn getter,
+                                  gb_property_setter_fn setter, void *user)
+{
+    if (!server) return;
+    server->property_getter = getter;
+    server->property_setter = setter;
+    server->property_user = user;
+}
+
 /* ------------------------------------------------------------------ */
 /* Timers / window / factory reset                                     */
 /* ------------------------------------------------------------------ */
@@ -1076,9 +1086,35 @@ void gb_server_factory_reset(gb_server *server, uint64_t now_ms, bool open_windo
 /* ------------------------------------------------------------------ */
 /* Local property/event APIs                                           */
 /* ------------------------------------------------------------------ */
+const gb_value *gb_server_property_value(gb_server *server,
+                                         const gb_property_def *def)
+{
+    if (!server || !def) return NULL;
+    if (server->property_getter) {
+        gb_value *live = server->property_getter(server->property_user,
+                                                 def->service_iid, def->iid);
+        if (live) {
+            if (gb_model_validate_property_value(def, live)) {
+                (void)gb_model_set_property_value(&server->model,
+                                                  def->service_iid, def->iid,
+                                                  live, false);
+                gb_value_free(live);
+                return gb_model_property_value_const(&server->model,
+                                                     def->service_iid, def->iid);
+            }
+            char detail[64];
+            snprintf(detail, sizeof(detail), "S%u P%u", (unsigned)def->service_iid,
+                     (unsigned)def->iid);
+            gb_server_log(server, GB_LOG_WARNING, "业务", "属性钩子返回值不合法", detail, NULL);
+            gb_value_free(live);
+        }
+    }
+    return gb_model_property_value_const(&server->model, def->service_iid, def->iid);
+}
+
 void gb_server_report_property_internal(gb_server *server, const gb_property_def *def)
 {
-    const gb_value *value = gb_model_property_value_const(&server->model, def->service_iid, def->iid);
+    const gb_value *value = gb_server_property_value(server, def);
     gb_buf wire;
     gb_buf_init(&wire);
     if (!value || !gb_server_encode_value_wire(def, value, &wire)) {
@@ -1152,7 +1188,7 @@ bool gb_server_emit_event(gb_server *server, uint8_t service_iid,
         if (!prop) continue;
         const gb_value *value = NULL;
         if (arguments && arguments[i]) value = arguments[i];
-        if (!value) value = gb_model_property_value_const(&server->model, service_iid, prop->iid);
+        if (!value) value = gb_server_property_value(server, prop);
         gb_value *owned = NULL;
         if (!value) {
             owned = gb_model_default_value(prop);

@@ -6,13 +6,16 @@
 
 ```
 应用 / 示例设备（samples/）
-  └─ gb_server_*            设备端业务与协议编排
-       ├─ gb_session_*      安全会话帧封装（明文 / 加密）
-       ├─ gb_reliable_*     可靠传输状态机（每对端一份）
-       ├─ gb_platform_*     随机数 / 时间 / 睡眠（可替换）
+  ├─ 手写设备行为（product_impl.c / main.c）
+  ├─ 生成产品代码（gen/device/c/* + TinySpec）
+  ├─ gbbridge（gb_bridge_*）    gb_server ↔ TinySpec 属性/动作/事件桥接
+  └─ gb_server_*                设备端业务与协议编排
+       ├─ gb_session_*          安全会话帧封装（明文 / 加密）
+       ├─ gb_reliable_*         可靠传输状态机（每对端一份）
+       ├─ gb_platform_*         随机数 / 时间 / 睡眠（可替换）
        └─ gb_model / gb_qr / gb_crypto / gb_codec
 可选：
-  gbudp                       POSIX / Winsock2 UDP socket 适配器
+  gbudp                          POSIX / Winsock2 UDP socket 适配器
 ```
 
 公开头文件位于 `include/gbcore/`，实现位于 `src/`：
@@ -26,6 +29,7 @@
 | 传输层 | `src/transport/gb_transport.c` | 传输帧编解码、可靠传输（同步、分片、ACK、重传、重组）、不可靠帧透传 |
 | 安全会话 | `src/transport/gb_session.c` | 明文帧编解码、加密帧信封、MsgHeader 混淆、AES-CCM、Nonce/AAD、重放检查 |
 | 设备端编排 | `src/stack/` | 对端管理、数据报分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报 |
+| 产品桥接 | `src/bridge/gb_bridge.c` | 将 `gb_server` 属性钩子/动作/事件与 TinySpec 生成产品代码相互转换 |
 | 平台适配 | `src/platform/gb_platform.c` | macOS / Linux / Windows / ESP-IDF / 用户自定义钩子 |
 | UDP 适配 | `src/platform/gb_udp.c` | 可选 socket 收发与本地 IPv4 探测 |
 
@@ -38,6 +42,24 @@
 - `gb_model_decode_wire_strict` 校验线上长度、字符串 UTF-8 与最大长度、数值/位图/枚举约束，返回业务反馈码（2 格式错误、10 越界）。
 - 本地模型响应由 `gb_model_encode_cbor` 生成：数字字符串 key 编为 CBOR 无符号整数，排序时数字 key（升序）在文本 key（`strcmp`）之前。
 - 设备类型 URN 形如 `urn:gb-t-46456:device:<slug>:<codeHex>:...`，用于推导 category / modelID，`gb_server_config_init_from_model()` 可自动填充配置。
+
+### JSON 物模型、xiot-codegen 与 TinySpec 桥接
+
+设备功能定义保存在 `samples/<name>/model.json`，由 `tools/generate_samples.py` 生成两类产物：
+
+1. **TinySpec 产品代码**（`gen/device/c/`）：脚本先生成一份清理后的临时模型交给 `xiot-codegen --role=device --lang=c`。GB 原生但生成器不支持或语义不同的格式在此映射为最接近的 TinySpec 格式（`scaled16/32` → 对应 `uint16/int16` 或 `uint32/int32`，`bitmask8/16` → `uint8/uint16`，`uint8_array` → `string`），并去掉 `["argument"]` 访问、位图值列表描述和事件参数。生成结果包含 `product/ProductCreate.h`（`Product *Product_Create(const char *serialNumber)`）、各服务/属性/动作处理器、`impl/product_impl.h`（属性 getter/setter 与动作函数声明）和 `impl/event_occurred.h/.c`。脚本会把无参动作原型 `void invoke_x_y()` 规范化为 `(void)`，以兼容严格 C99 告警。
+2. **完整 GB 物模型表**（`gen/gb_model.c/.h`）：从原始 `model.json` 生成，保留 GB 侧全部元数据（格式、访问位、缩放系数、范围/步长、值列表、单位、动作输入/输出参数与事件参数），供 `gb_server` 和 `gb_bridge` 使用；因此 TinySpec 侧的格式映射不会丢失 GB 线上语义。
+
+`gbbridge` 是两层模型之间的适配层，不依赖 `gbudp`：
+
+- **创建**：`gb_bridge_create(server, factory)` 从 `gb_server` 取配置与物模型，把 DID（11 字节转 22 位十六进制）传给生成工厂，填充生成产品的 `config.did/serialNumber/type`，设置 TinySpec 发送回调，并安装 `gb_server` 的属性 getter/setter 钩子；随后遍历物模型中的全部动作自动注册 `gb_server` 动作处理器（受 `GB_SERVER_MAX_ACTION_HANDLERS` 上限约束，失败时回滚）。
+- **属性读**：getter 钩子构造 `PropertyOperation`，调用 TinySpec `Product_TryReadProperties`（触发生成的 `onGet` 与生成属性定义的范围/类型校验），把返回的 JSON 值转换为 `gb_value`；失败返回 `NULL` 让服务端回退到模型存储值。
+- **属性写**：setter 钩子把 `gb_value` 转为 JSON，调用 `Product_TryWriteProperties`（触发生成的 `onSet` 修改应用状态），将 TinySpec `iot_status` 映射为 GB 反馈码（不可写、值非法/越界、属性不存在等）。本地 `gb_server_set_property()` 不经过 setter，与 `gb_server` 原有约定一致。
+- **动作**：动作处理器按物模型动作入参/出参的 property URN 找到对应属性，以其 iid 作为 TinySpec 动作 piid 组装 `ActionOperation`，调用 `Product_TryInvokeAction`（触发生成的 `onInvoke`），再把出参 JSON 转回 `gb_value` 并映射状态码。当前生成代码的动作 `onInvoke` 只会返回 `IOT_STATUS_COMPLETED`，入参合法性与反馈主要由 GB 侧校验保证。
+- **TinySpec → GB**：桥接接管 TinySpec 发送回调；`properties-changed` IQ 被解析为属性 id 与值，写入 `gb_server` 模型并按自动上报设置推送；`event-occurred` 消息按 eid 找到物模型事件，按事件参数的 property URN 匹配 TinySpec `arguments` 中的 `piid/values`，再调用 `gb_server_emit_event()`。
+- **应用辅助**：`gb_bridge_sync_properties()` 在应用初始化后逐个读取可读属性并写入 GB 模型（不触发上报）；`gb_bridge_notify_property()` 校验属性存在且具备 notify 访问后，重新通过生成 getter 取值并调用 TinySpec `Product_ChangePropertyValue()`，由上述发送回调回写模型并上报。生成的事件函数（如 `event_3_1_overheat_protection()`）直接以 `gb_bridge_product()` 作为 `Product *` 调用即可进入同一事件转发路径。
+
+注意：`gbcore` 核心库不依赖 TinySpec；`gbbridge` 目标链接 `tinyspec::tinyspec`，其 CMake 导出配置会 `find_dependency(tinyspec 1.4)`。不使用生成代码的设备也可以只链接 `gbcore`，直接使用 C 物模型结构体与 `gb_server` API。
 
 ## 传输层与安全会话
 
@@ -88,7 +110,9 @@
 
 ## 示例设备
 
-`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口、创建 `gb_server`、打印设备信息与二维码，并循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick` 回调。`samples/common/gb_sample_models.c` 保存四个模板物模型；各示例目录只实现设备状态模拟与动作处理。
+每个示例目录包含：`model.json`（物模型源文件）、`gen/`（生成代码，含 `gb_model.c/.h` 与 TinySpec 产品代码）、`product_impl.c`（实现生成契约中的属性/动作函数并维护设备状态）与 `main.c`（装配 `gb_sample_model_<name>()`、`Product_Create`、`setup` 与 `tick`）。
+
+`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口、创建 `gb_server`、创建 `gb_bridge`、调用设备 `setup` 并 `gb_bridge_sync_properties()` 初始化模型值，打印设备信息与二维码，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_bridge *, user, now_ms)`；退出时先销毁 bridge 再销毁 server。应用局部状态变化时调用 `gb_bridge_notify_property()`，生成的事件函数使用 `gb_bridge_product(bridge)` 发送。旧的手写模型表 `samples/common/gb_sample_models.c/.h` 已移除，统一使用 JSON 生成模型。
 
 ## 测试
 
@@ -96,5 +120,6 @@
 - `tests/test_crypto.c`：SHA-256 / HMAC / HKDF / PBKDF2 已知向量、RFC 3610 AES-CCM、P-256 点与 ECDH、SPAKE2+、凭据解析与 Attestation 签名。
 - `tests/test_transport.c`：传输帧编解码、可靠传输同步/分片/ACK/重传/重组、会话加密帧加解密与重放。
 - `tests/test_stack.c`：用内存回环队列替代 UDP socket，驱动真实 `gb_server` 完成端到端流程与异常分支；模型描述故意放大配合较小的 `max_rx_buf` 以验证本地模型分段，同时保证足以容纳 Attestation 响应。
+- `tests/test_bridge.c`：将生成照明产品代码、`gbbridge` 与真实 `gb_server` 组合，验证初始属性同步、getter/setter 钩子、动作处理器与 `gb_bridge_notify_property()` 经 TinySpec 回写 GB 模型的链路。
 
 测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若工作区存在 `gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。

@@ -1,7 +1,7 @@
 #ifndef GB_SAMPLE_H
 #define GB_SAMPLE_H
 
-#include "gbcore/gb_server.h"
+#include "gbcore/gb_bridge.h"
 
 #include <stdint.h>
 
@@ -14,10 +14,12 @@ extern "C" {
 typedef struct gb_sample_device {
     const char *title;          /* display name, e.g. "Dimmable Lighting" */
     const gb_model_def *model;
-    /* Registers action handlers and initializes property values. */
-    void (*setup)(gb_server *server, void *user);
+    /* Generated TinySpec product factory, e.g. Product_Create. */
+    gb_bridge_product_factory_fn factory;
+    /* Initializes application state and binds the generated product callbacks. */
+    void (*setup)(gb_bridge *bridge, void *user);
     /* Optional periodic device simulation (sensor updates, motion, ...). */
-    void (*tick)(gb_server *server, void *user, uint64_t now_ms);
+    void (*tick)(gb_bridge *bridge, void *user, uint64_t now_ms);
     void *user;
 } gb_sample_device;
 

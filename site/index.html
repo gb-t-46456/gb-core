@@ -131,7 +131,7 @@
   }
   .hero-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+    grid-template-columns: minmax(0, 1.05fr) minmax(440px, 0.95fr);
     gap: 36px;
     align-items: center;
   }
@@ -705,7 +705,7 @@ gb_server_tick(
         <h2>快速开始</h2>
         <p>需要 C99 编译器与 CMake ≥ 3.16；<code>src/base/</code>、<code>src/model/</code>、<code>src/stack/</code> 源码与 <code>include/gbcore/</code> 头文件（子目录与 <code>src/</code> 一一对应）全部内置在本仓库，无需初始化子模块。日常构建不需要 Node.js 或 Python。</p>
       </div>
-      <div class="grid cols-2">
+      <div class="grid">
         <div class="code-card">
           <div class="code-head">
             <span>构建、测试并运行照明示例</span>
@@ -764,7 +764,7 @@ ctest --test-dir build --output-on-failure
         <h2>开发者集成</h2>
         <p>gb-core 只保留一条设备集成路径：<code>model.json</code> → 生成设备代码 → 在 <code>product_impl.c</code> 中实现读属性、写属性与执行方法。协议栈创建以及属性 / 动作 / 事件对接全部由 <code>gb_device_create()</code> 自动完成。</p>
       </div>
-      <div class="grid cols-2">
+      <div class="grid">
         <div class="code-card">
           <div class="code-head">
             <span>1. 实现生成的设备契约</span>

@@ -112,7 +112,9 @@
 
 每个示例目录包含：`model.json`（物模型源文件）、`gen/`（生成代码，含 `gb_model.c/.h` 与 TinySpec 产品代码）、`product_impl.c`（实现生成契约中的属性/动作函数并维护设备状态）与 `main.c`（装配 `gb_sample_model_<name>()`、`Product_Create`、`setup` 与 `tick`）。
 
-`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口、创建 `gb_server`、创建 `gb_bridge`、调用设备 `setup` 并 `gb_bridge_sync_properties()` 初始化模型值，打印设备信息与二维码，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_bridge *, user, now_ms)`；退出时先销毁 bridge 再销毁 server。应用局部状态变化时调用 `gb_bridge_notify_property()`，生成的事件函数使用 `gb_bridge_product(bridge)` 发送。旧的手写模型表 `samples/common/gb_sample_models.c/.h` 已移除，统一使用 JSON 生成模型。
+`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口、创建 `gb_server`、创建 `gb_bridge`、调用设备 `setup` 并 `gb_bridge_sync_properties()` 初始化模型值，打印设备信息，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_bridge *, user, now_ms)`；退出时先销毁 bridge 再销毁 server。应用局部状态变化时调用 `gb_bridge_notify_property()`，生成的事件函数使用 `gb_bridge_product(bridge)` 发送。旧的手写模型表 `samples/common/gb_sample_models.c/.h` 已移除，统一使用 JSON 生成模型。
+
+`samples/common/gb_sample.c` 把 `gb_qr_encode()` 生成的附录 E.1 payload 做 URL 编码后打印为网页链接（`QR link`），默认指向 `https://gb-t-46456.github.io/gb-core/qrcode.html?data=...`，可用 `--qr-url URL` 覆盖页面地址；交互式终端（非 `TERM=dumb`）输出 OSC 8 可点击链接。`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，从 `?data=` 或 `#data=` 读取 payload，在浏览器本地生成 SVG 二维码：内置 QR Code Model 2 编码器采用字节模式、ECC M、版本 1~8、最多 152 字节、4 模块静区并自动选择掩码，不依赖第三方库或外部接口；缺少参数或数据过长时显示错误。`.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时将 `site/` 部署到 GitHub Pages。该网页仅用于示例配网辅助，不进入 `gbcore`/`gbbridge` 或嵌入式固件构建。
 
 ## 测试
 

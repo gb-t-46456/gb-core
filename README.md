@@ -31,6 +31,8 @@ src/platform/          跨平台平台适配与可选 UDP socket 模块
 samples/               四个示例设备：model.json、生成代码 gen/（device/c + gb_model.c/.h）、手写 product_impl.c / main.c
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
 gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
+site/                  GitHub Pages 静态网页：qrcode.html 与 qrcode.js（浏览器本地生成二维码）
+.github/workflows/     pages.yml：push 到 main 时部署 site/ 到 GitHub Pages
 tests/                 CTest 测试套件（codec / crypto / transport / stack / bridge）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
@@ -120,6 +122,7 @@ ctest --test-dir build-sanitize --output-on-failure
 --passcode CODE     11 位 E.1.7 静态口令
 --did HEX           22 位十六进制 DID
 --credentials FILE  设备凭据 JSON（可选，启用 Attestation 签名与证书链）
+--qr-url URL        二维码网页地址（默认 https://gb-t-46456.github.io/gb-core/qrcode.html）
 --no-window         启动时关闭配置关联窗口
 --window SECONDS    配置关联窗口时长（默认 600 秒）
 --no-timed          关闭定时命令校验
@@ -128,6 +131,18 @@ ctest --test-dir build-sanitize --output-on-failure
 --help              显示帮助
 ```
 
+启动 banner 会打印物模型、DID、地址、口令、`QR payload` 与 `QR link`。`QR link` 指向 `qrcode.html` 并携带 URL 编码后的附录 E.1 payload；交互式终端会额外输出 OSC 8 可点击链接。点击链接后由浏览器本地生成可扫描的二维码，页面同时支持 `?data=` 与 `#data=` 两种参数形式。自动探测多网卡地址可能选错，需确保 `--host` 是控制端可访问的局域网地址（`127.0.0.1` 会在 banner 中提示）。
+
+### 网页二维码
+
+`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，由 `.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时部署到 GitHub Pages（需在仓库 Settings → Pages 中将 Source 设为 GitHub Actions）。访问：
+
+```
+https://gb-t-46456.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
+```
+
+即可显示二维码；也接受 `#data=<payload>`（payload 只留在浏览器本地，不随请求发送到服务器）。页面在浏览器本地生成 SVG 二维码，不加载第三方资源；缺少参数或 payload 超过 152 字节时会显示提示。`--qr-url URL` 可覆盖页面地址，便于本地预览或私有部署。
+
 四个示例分别对应标准设备模板：
 
 - `gb_sample_lighting`：`dimming-lighting`，支持开关、亮度、渐变时间、默认上电状态、动作 `toggle` / `dev-identify`。
@@ -135,7 +150,7 @@ ctest --test-dir build-sanitize --output-on-failure
 - `gb_sample_temperature_sensor`：`temperature-humidity-sensor`，周期模拟温湿度与电量变化并自动上报。
 - `gb_sample_curtain`：`electric-curtain`，支持开/关/暂停/点动、位置百分比、运行时间与限位模拟，以及过热保护事件。
 
-各示例目录结构一致：`model.json` 为物模型源文件，`gen/` 为生成代码，`product_impl.c` 实现生成的属性/动作契约与设备状态，`main.c` 仅装配模型、产品工厂与回调。共享运行器在创建 `gb_server` 后创建 `gb_bridge`，调用 `setup`、同步初始属性，再把 `gb_bridge *` 传给 `tick` 回调。
+各示例目录结构一致：`model.json` 为物模型源文件，`gen/` 为生成代码，`product_impl.c` 实现生成的属性/动作契约与设备状态，`main.c` 仅装配模型、产品工厂与回调。共享运行器在创建 `gb_server` 后创建 `gb_bridge`，调用 `setup`、同步初始属性，再把 `gb_bridge *` 传给 `tick` 回调；启动时还会打印附录 E.1 配网二维码网页链接，点击后在浏览器中显示二维码。
 
 无凭据模式下协议栈仍可完成普通关联与会话，但不会响应证书链签名（Attestation）；传入 `--credentials` 后启用。
 

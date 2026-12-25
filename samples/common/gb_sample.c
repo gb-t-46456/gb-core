@@ -9,6 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
+#define GB_SAMPLE_QR_PAGE_URL "https://gb-t-46456.github.io/gb-core/qrcode.html"
+
 static volatile sig_atomic_t g_stop_requested = 0;
 
 static void handle_signal(int sig)
@@ -69,6 +75,8 @@ static void print_usage(const char *program)
            "  --passcode CODE     11-character E.1.7 static passcode\n"
            "  --did HEX           22 hex digit device DID\n"
            "  --credentials FILE  JSON credentials for attestation (optional)\n"
+           "  --qr-url URL        QR display page URL (default: "
+           GB_SAMPLE_QR_PAGE_URL ")\n"
            "  --no-window         start with the association window closed\n"
            "  --window SECONDS    association window duration (default 600)\n"
            "  --no-timed          disable timed command validation\n"
@@ -107,6 +115,79 @@ static bool parse_uint32(const char *text, uint32_t *out)
     return true;
 }
 
+static bool percent_encode(const char *input, char **out)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t len = strlen(input);
+    if (len > (SIZE_MAX - 1u) / 3u) return false;
+    char *encoded = (char *)malloc(len * 3u + 1u);
+    if (!encoded) return false;
+    size_t pos = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)input[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+            c == '.' || c == '~') {
+            encoded[pos++] = (char)c;
+        } else {
+            encoded[pos++] = '%';
+            encoded[pos++] = hex[c >> 4];
+            encoded[pos++] = hex[c & 0x0Fu];
+        }
+    }
+    encoded[pos] = '\0';
+    *out = encoded;
+    return true;
+}
+
+static char *build_qr_link(const char *base, const char *payload)
+{
+    char *encoded = NULL;
+    if (!percent_encode(payload, &encoded)) return NULL;
+    size_t base_len = strlen(base);
+    size_t encoded_len = strlen(encoded);
+    bool has_query = strchr(base, '?') != NULL;
+    char sep = has_query ? '&' : '?';
+    if (base_len > 0u && (base[base_len - 1u] == '?' || base[base_len - 1u] == '&')) {
+        sep = '\0';
+    }
+    size_t need = base_len + (sep != '\0' ? 1u : 0u) + 5u + encoded_len + 1u;
+    char *link = (char *)malloc(need);
+    if (!link) {
+        free(encoded);
+        return NULL;
+    }
+    size_t pos = 0;
+    memcpy(link + pos, base, base_len);
+    pos += base_len;
+    if (sep != '\0') link[pos++] = sep;
+    memcpy(link + pos, "data=", 5u);
+    pos += 5u;
+    memcpy(link + pos, encoded, encoded_len + 1u);
+    free(encoded);
+    return link;
+}
+
+static bool stdout_supports_hyperlink(void)
+{
+#if defined(_WIN32)
+    return false;
+#else
+    if (isatty(STDOUT_FILENO) == 0) return false;
+    const char *term = getenv("TERM");
+    return !term || strcmp(term, "dumb") != 0;
+#endif
+}
+
+static void print_qr_link(const char *link)
+{
+    if (stdout_supports_hyperlink()) {
+        printf("\x1b]8;;%s\x07%s\x1b]8;;\x07\n", link, link);
+    } else {
+        printf("%s\n", link);
+    }
+}
+
 int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 {
     if (!device || !device->model || !device->title || !device->factory) return 2;
@@ -116,6 +197,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     const char *passcode = NULL;
     const char *did_hex = NULL;
     const char *credentials_path = NULL;
+    const char *qr_page_url = GB_SAMPLE_QR_PAGE_URL;
     bool open_window = true;
     uint32_t window_seconds = 600;
     bool timed_validation = true;
@@ -142,6 +224,12 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
             did_hex = argv[++i];
         } else if (strcmp(arg, "--credentials") == 0 && i + 1 < argc) {
             credentials_path = argv[++i];
+        } else if (strcmp(arg, "--qr-url") == 0 && i + 1 < argc) {
+            qr_page_url = argv[++i];
+            if (qr_page_url[0] == '\0') {
+                fprintf(stderr, "invalid --qr-url value\n");
+                return 2;
+            }
         } else if (strcmp(arg, "--no-window") == 0) {
             open_window = false;
         } else if (strcmp(arg, "--window") == 0 && i + 1 < argc) {
@@ -252,6 +340,11 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     char qr[512];
     qr[0] = '\0';
     (void)gb_server_encode_qr(server, host, bound_port, qr, sizeof(qr));
+    char *qr_link = NULL;
+    if (qr[0]) {
+        qr_link = build_qr_link(qr_page_url, qr);
+        if (!qr_link) fprintf(stderr, "failed to build QR link\n");
+    }
     gb_server_snapshot snap;
     gb_server_snapshot_get(server, gb_platform_monotonic_ms(), &snap);
 
@@ -265,6 +358,16 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
            (double)window_seconds);
     printf("  credentials: %s\n", rt.has_credentials ? "loaded" : "none (attestation disabled)");
     printf("  QR payload : %s\n", qr[0] ? qr : "(not available)");
+    printf("  QR link    : ");
+    if (qr_link) {
+        print_qr_link(qr_link);
+    } else {
+        printf("(not available)\n");
+    }
+    free(qr_link);
+    if (strcmp(host, "127.0.0.1") == 0) {
+        printf("  note       : endpoint is loopback; use --host so other devices can connect\n");
+    }
     printf("  logs       : verbose=%s\n", verbose ? "on" : "off (--verbose)");
     printf("============================================================\n");
     fflush(stdout);

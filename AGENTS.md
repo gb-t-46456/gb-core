@@ -37,7 +37,9 @@ src/stack/              gb_server.c 核心与传输桥接；gb_server_associatio
                         gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务
 src/bridge/             gb_bridge.c：gb_server 与 TinySpec 生成产品代码桥接（目标 gbbridge）
 src/platform/           gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器
-samples/                四个示例设备（model.json + gen/ 生成代码 + product_impl.c + main.c）与共享运行器
+samples/                四个示例设备（model.json + gen/ 生成代码 + product_impl.c + main.c）与共享运行器（打印二维码网页链接）
+site/                  GitHub Pages 静态网页：qrcode.html + qrcode.js 客户端生成二维码
+.github/workflows/     pages.yml：push 到 main / 手动触发时部署 site/ 到 GitHub Pages
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
 gen.sh / gen.bat        重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
 tests/                  test_codec / test_crypto / test_transport / test_stack / test_bridge
@@ -87,5 +89,7 @@ ctest --test-dir build-sanitize --output-on-failure
 ```bash
 ./build/samples/gb_sample_lighting --verbose
 ```
+
+示例启动时默认打印附录 E.1 二维码网页链接（`--qr-url URL` 可覆盖基础地址），交互式终端输出 OSC 8 可点击链接；网页 `site/qrcode.html?data=...`（也支持 `#data=...`）在浏览器本地生成二维码，不加载第三方资源。
 
 开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增核心源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`（桥接源码属于独立的 `gbbridge` 目标）。

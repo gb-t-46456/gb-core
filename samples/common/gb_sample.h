@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /* Shared runtime for the sample devices: UDP socket loop, command-line
- * options, credential loading, log output and Appendix E.1 QR printing. */
+ * options, credential loading, log output and Appendix E.1 QR payload/link. */
 typedef struct gb_sample_device {
     const char *title;          /* display name, e.g. "Dimmable Lighting" */
     const gb_model_def *model;

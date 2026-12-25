@@ -16,7 +16,7 @@ extern "C" {
 typedef struct gb_bridge gb_bridge;
 
 /* Creates (or obtains) the TinySpec Product for the given hex DID text.
- * For xiot-codegen output this is the generated Product_Create(). */
+ * For gb-device-generator output this is the generated Product_Create(). */
 typedef Product *(*gb_bridge_product_factory_fn)(const char *did_text);
 
 /* Binds a gb_server model to a TinySpec Product.

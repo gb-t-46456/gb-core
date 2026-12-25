@@ -10,11 +10,13 @@ Property * P_2_3_LightOnGradientTime(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_3_LightOnGradientTime, "gb-t-46456", "light-on-gradient-time", 0x00004A3A, NULL, FORMAT_UINT16, ACCESS_RWN, NULL);
+        thiz = Property_NewInstance(IID_2_3_LightOnGradientTime, "gb-t-46456", "light-on-gradient-time", 0x00004A3A, NULL, FORMAT_SCALED16, ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+
+        Property_SetScale(thiz, 0.1);
 
         Property_SetUnit(thiz, "s");
 

@@ -10,7 +10,7 @@ Property * P_2_2_MotorControl(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_2_MotorControl, "gb-t-46456", "motor-control", 0x0000396E, NULL, FORMAT_UINT8, 0, NULL);
+        thiz = Property_NewInstance(IID_2_2_MotorControl, "gb-t-46456", "motor-control", 0x0000396E, NULL, FORMAT_UINT8, ACCESS_ARGUMENT, NULL);
         if (thiz == NULL)
         {
             break;

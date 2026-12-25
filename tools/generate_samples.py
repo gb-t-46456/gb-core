@@ -2,92 +2,26 @@
 """Generate device code and GB model tables from the sample JSON models.
 
 For every samples/<name>/model.json this script:
-  1. derives a sanitized model definition compatible with xiot-codegen, and
-     runs `xiot-codegen --role=device --lang=c` into samples/<name>/gen;
-  2. generates samples/<name>/gen/gb_model.c/.h from the original GB model
-     metadata (GB-native formats such as scaled16/bitmask16, access flags and
-     bitmap value-lists), exposing gb_sample_model_<name>().
+  1. runs `gb-device-generator --role=device --lang=c` on the original model
+     into samples/<name>/gen/device/c;
+  2. generates samples/<name>/gen/gb_model.c/.h from the same JSON model,
+     exposing gb_sample_model_<name>() for gb_server / gb_bridge.
 
-The generated files are checked in so the build does not require Python or
-xiot-codegen. Re-run this script after editing a model.json file.
+The generated files are checked in so the build does not require Node.js,
+gb-device-generator or Python. Re-run this script (or ./gen.sh / gen.bat)
+after editing a model.json file.
 """
 
 import argparse
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SAMPLES_DIR = ROOT / "samples"
-
-
-def codegen_format(value, prop):
-    """Map GB-native formats onto the closest format supported by xiot-codegen."""
-    if value == "scaled16":
-        vrange = prop.get("value-range")
-        if isinstance(vrange, list) and len(vrange) >= 2 and vrange[0] >= 0 and vrange[1] <= 65535:
-            return "uint16"
-        return "int16"
-    if value == "scaled32":
-        vrange = prop.get("value-range")
-        if isinstance(vrange, list) and len(vrange) >= 2 and vrange[0] >= 0 and vrange[1] <= 4294967295:
-            return "uint32"
-        return "int32"
-    if value == "bitmask8":
-        return "uint8"
-    if value == "bitmask16":
-        return "uint16"
-    if value == "bitmask32":
-        return "uint32"
-    if value == "uint8_array":
-        return "string"
-    return value
-
-
-def sanitize_for_codegen(model):
-    """Produce a copy acceptable to xiot-codegen without altering model.json."""
-    out = json.loads(json.dumps(model))
-
-    def maybe_list(container, key):
-        value = container.get(key)
-        if not isinstance(value, list):
-            return None
-        return value
-
-    for service in out.get("services", []):
-        props = maybe_list(service, "properties")
-        if props is not None:
-            for prop in props:
-                if not isinstance(prop, dict):
-                    continue
-                fmt = prop.get("format")
-                if isinstance(fmt, str):
-                    prop["format"] = codegen_format(fmt, prop)
-                access = maybe_list(prop, "access")
-                if access is not None:
-                    # GB action-only properties use ["argument"]; xiot-codegen
-                    # models them as non-readable/non-writable properties.
-                    prop["access"] = [a for a in access if a != "argument"]
-                values = maybe_list(prop, "value-list")
-                if values is not None:
-                    # xiot-codegen's value-list only accepts {"value": ...};
-                    # bitmap entries use {"bit": N} and are kept only in gb_model.c.
-                    filtered = [v for v in values if isinstance(v, dict) and "value" in v]
-                    if filtered:
-                        prop["value-list"] = filtered
-                    else:
-                        prop.pop("value-list", None)
-        # xiot-codegen ignores the GB "arguments" extension; events in the
-        # samples are argument-less.
-        for event in maybe_list(service, "events") or []:
-            if isinstance(event, dict):
-                event.pop("arguments", None)
-    return out
 
 
 def c_string(text):
@@ -398,75 +332,68 @@ def generate_model_h(sample_name):
     ])
 
 
-def find_codegen(explicit):
-    candidate = explicit or os.environ.get("XIOT_CODEGEN")
+def find_generator(explicit):
+    candidate = explicit or os.environ.get("GB_DEVICE_GENERATOR")
     if candidate:
         path = pathlib.Path(candidate).expanduser()
         if path.exists():
-            return str(path)
+            if path.suffix in (".js", ".mjs", ".cjs"):
+                return [shutil.which("node") or "node", str(path)]
+            return [str(path)]
         found = shutil.which(candidate)
         if found:
-            return found
-        raise SystemExit("xiot-codegen not found: %s" % candidate)
-    found = shutil.which("xiot-codegen")
+            return [found]
+        raise SystemExit("gb-device-generator not found: %s" % candidate)
+    found = shutil.which("gb-device-generator")
     if found:
-        return found
-    fallback = pathlib.Path.home() / ".local" / "bin" / "xiot-codegen"
-    if fallback.exists():
-        return str(fallback)
-    raise SystemExit("xiot-codegen not found; pass --xiot-codegen PATH or set XIOT_CODEGEN")
+        return [found]
+    sibling = ROOT.parent / "gb-device-generator" / "dist" / "cli.js"
+    if sibling.is_file():
+        node = shutil.which("node")
+        if node:
+            return [node, str(sibling)]
+    raise SystemExit(
+        "gb-device-generator not found; install it with 'npm install -g gb-device-generator' "
+        "or pass --generator PATH / set GB_DEVICE_GENERATOR"
+    )
 
 
-def generate_sample(sample_dir, codegen):
+def generate_sample(sample_dir, generator):
     name = sample_dir.name
     model_path = sample_dir / "model.json"
     model = json.loads(model_path.read_text(encoding="utf-8"))
-    sanitized = sanitize_for_codegen(model)
     gen_dir = sample_dir / "gen"
 
-    with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tmp:
-        json.dump(sanitized, tmp, indent=2, ensure_ascii=False)
-        tmp.write("\n")
-        spec_path = tmp.name
-    try:
-        if gen_dir.exists():
-            shutil.rmtree(gen_dir)
-        gen_dir.mkdir(parents=True)
-        cmd = [codegen, "--spec=" + spec_path, "--role=device", "--lang=c",
-               "--out=" + str(gen_dir)]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            sys.stderr.write(result.stdout)
-            sys.stderr.write(result.stderr)
-            raise SystemExit("xiot-codegen failed for %s (exit %d)" % (name, result.returncode))
-    finally:
-        try:
-            os.unlink(spec_path)
-        except OSError:
-            pass
+    if gen_dir.exists():
+        shutil.rmtree(gen_dir)
+    gen_dir.mkdir(parents=True)
+    cmd = generator + [
+        "--spec", str(model_path),
+        "--role", "device",
+        "--lang", "c",
+        "--out", str(gen_dir),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        raise SystemExit("gb-device-generator failed for %s (exit %d)" % (name, result.returncode))
 
     (gen_dir / "gb_model.h").write_text(generate_model_h(name), encoding="utf-8")
     (gen_dir / "gb_model.c").write_text(generate_model_c(model, name), encoding="utf-8")
-    # xiot-codegen emits `void invoke_x_y();` for no-argument actions, which is
-    # not a prototype under strict C99. Normalize to `(void)` so handwritten
-    # implementations can include the generated header with -Wstrict-prototypes.
-    impl_header = gen_dir / "device" / "c" / "impl" / "product_impl.h"
-    if impl_header.is_file():
-        text = impl_header.read_text(encoding="utf-8")
-        text = re.sub(r"\b(invoke_[A-Za-z0-9_]+)\(\);", r"\1(void);", text)
-        impl_header.write_text(text, encoding="utf-8")
     print("generated %s -> %s" % (model_path.relative_to(ROOT), gen_dir.relative_to(ROOT)))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--xiot-codegen", default=None,
-                        help="path to xiot-codegen (default: $XIOT_CODEGEN or PATH)")
+    parser.add_argument("--generator", default=None,
+                        help="path/command for gb-device-generator "
+                             "(default: $GB_DEVICE_GENERATOR, PATH, or sibling repo)")
     parser.add_argument("--only", action="append", default=None,
                         help="only regenerate the named sample (repeatable)")
     args = parser.parse_args()
 
-    codegen = find_codegen(args.xiot_codegen)
+    generator = find_generator(args.generator)
     sample_dirs = []
     for child in sorted(SAMPLES_DIR.iterdir()):
         if child.is_dir() and (child / "model.json").is_file():
@@ -475,7 +402,7 @@ def main():
     if not sample_dirs:
         raise SystemExit("no sample model.json files found under %s" % SAMPLES_DIR)
     for sample_dir in sample_dirs:
-        generate_sample(sample_dir, codegen)
+        generate_sample(sample_dir, generator)
 
 
 if __name__ == "__main__":

@@ -10,10 +10,33 @@ Property * P_3_1_ErrList(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_3_1_ErrList, "gb-t-46456", "err-list", 0x00003978, NULL, FORMAT_UINT16, ACCESS_RN, NULL);
+        thiz = Property_NewInstance(IID_3_1_ErrList, "gb-t-46456", "err-list", 0x00003978, NULL, FORMAT_BITMASK16, ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
+        }
+
+        thiz->valueList = ValueList_New();
+        if (thiz->valueList == NULL)
+        {
+            Property_Delete(thiz);
+            thiz = NULL;
+            break;
+        }
+
+        {
+            JsonValue *value = JsonValue_NewInteger(0);
+
+            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            {
+                JsonValue_Delete(value);
+                Property_Delete(thiz);
+                thiz = NULL;
+                break;
+            }
+
+            JsonValue_Delete(value);
         }
 
     } while (false);

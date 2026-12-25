@@ -11,7 +11,7 @@ void P_2_11_Angle_doGet(PropertyOperation *o, Product *product)
 {
     (void) product;
 
-    o->value = JsonValue_NewInteger(get_2_11_Angle());
+    o->value = JsonValue_NewInteger((int32_t) get_2_11_Angle());
     if (o->value != NULL)
     {
         o->status = IOT_STATUS_COMPLETED;

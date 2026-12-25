@@ -43,12 +43,12 @@
 - 本地模型响应由 `gb_model_encode_cbor` 生成：数字字符串 key 编为 CBOR 无符号整数，排序时数字 key（升序）在文本 key（`strcmp`）之前。
 - 设备类型 URN 形如 `urn:gb-t-46456:device:<slug>:<codeHex>:...`，用于推导 category / modelID，`gb_server_config_init_from_model()` 可自动填充配置。
 
-### JSON 物模型、xiot-codegen 与 TinySpec 桥接
+### JSON 物模型、gb-device-generator 与 TinySpec 桥接
 
-设备功能定义保存在 `samples/<name>/model.json`，由 `tools/generate_samples.py` 生成两类产物：
+设备功能定义保存在 `samples/<name>/model.json`，由 `tools/generate_samples.py`（通过仓库根目录的 `./gen.sh` / `gen.bat` 调用）生成两类产物：
 
-1. **TinySpec 产品代码**（`gen/device/c/`）：脚本先生成一份清理后的临时模型交给 `xiot-codegen --role=device --lang=c`。GB 原生但生成器不支持或语义不同的格式在此映射为最接近的 TinySpec 格式（`scaled16/32` → 对应 `uint16/int16` 或 `uint32/int32`，`bitmask8/16` → `uint8/uint16`，`uint8_array` → `string`），并去掉 `["argument"]` 访问、位图值列表描述和事件参数。生成结果包含 `product/ProductCreate.h`（`Product *Product_Create(const char *serialNumber)`）、各服务/属性/动作处理器、`impl/product_impl.h`（属性 getter/setter 与动作函数声明）和 `impl/event_occurred.h/.c`。脚本会把无参动作原型 `void invoke_x_y()` 规范化为 `(void)`，以兼容严格 C99 告警。
-2. **完整 GB 物模型表**（`gen/gb_model.c/.h`）：从原始 `model.json` 生成，保留 GB 侧全部元数据（格式、访问位、缩放系数、范围/步长、值列表、单位、动作输入/输出参数与事件参数），供 `gb_server` 和 `gb_bridge` 使用；因此 TinySpec 侧的格式映射不会丢失 GB 线上语义。
+1. **TinySpec 产品代码**（`gen/device/c/`）：脚本直接对原始 `model.json` 运行 `gb-device-generator --role=device --lang=c`，无需清理或映射模型。生成器原生支持 GB 物模型格式与扩展：`scaled16/32` 生成 `FORMAT_SCALED16/32` 并调用 `Property_SetScale()`，`bitmask8/16` 生成 `FORMAT_BITMASK8/16` 与位图值列表，`uint8_array` 按 GB 数组格式处理，`timed-write`、`argument`、`scene` 分别映射为 `ACCESS_TIMED_WRITE`、`ACCESS_ARGUMENT`、`ACCESS_SCENE`，动作/事件参数按属性 piid 映射。生成结果包含 `product/ProductCreate.h`（`Product *Product_Create(const char *serialNumber)`）、各服务/属性/动作处理器、`impl/product_impl.h`（属性 getter/setter 与动作函数声明），以及必要时生成的 `impl/event_occurred.h/.c`、`impl/action_results.h/.c` 与 `impl/combination_values.h/.c`。
+2. **完整 GB 物模型表**（`gen/gb_model.c/.h`）：从同一个 `model.json` 生成，保留 GB 侧全部元数据（格式、访问位、缩放系数、范围/步长、值列表、单位、动作输入/输出参数与事件参数），供 `gb_server` 和 `gb_bridge` 使用；两层模型对格式与访问语义的描述保持一致。
 
 `gbbridge` 是两层模型之间的适配层，不依赖 `gbudp`：
 

@@ -1,6 +1,6 @@
 # 移植指南（RTOS / MCU / ESP32）
 
-`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发桥接。可选的 `gbbridge`（JSON 物模型 + `xiot-codegen` 生成产品代码的桥接）还会依赖 `tiny-spec` 与 `tiny-core`，但不依赖 `gbudp` 或操作系统 API。
+`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发桥接。可选的 `gbbridge`（JSON 物模型 + `gb-device-generator` 生成产品代码的桥接）还会依赖 `tiny-spec` 与 `tiny-core`，但不依赖 `gbudp` 或操作系统 API。
 
 ## 1. 平台适配层
 
@@ -116,7 +116,7 @@ for (;;) {
 - 每个服务端的对端上下文上限为 `GB_SERVER_MAX_PEERS`（默认 8），会话上限 `GB_SERVER_MAX_SESSIONS`（8），ACL 记录上限默认 32（可配置），动作处理器上限 16（`GB_SERVER_MAX_ACTION_HANDLERS`）。
 - 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
 - 物模型以静态常量结构体保存在 flash/rodata，运行时实例只为属性当前值分配 `gb_value`。
-- `xiot-codegen` 与 `tools/generate_samples.py` 在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把代码生成器或 `xiot-codegen` 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应评估 `gb_bridge` 与 TinySpec 开销，或改用纯 `gbcore` C 物模型 API。
+- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应评估 `gb_bridge` 与 TinySpec 开销，或改用纯 `gbcore` C 物模型 API。
 - 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。
 
 ## 4. 凭据与 Attestation

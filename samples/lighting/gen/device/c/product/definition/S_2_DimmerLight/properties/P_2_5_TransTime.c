@@ -10,11 +10,13 @@ Property * P_2_5_TransTime(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_5_TransTime, "gb-t-46456", "trans-time", 0x00000070, NULL, FORMAT_UINT16, ACCESS_RWN, NULL);
+        thiz = Property_NewInstance(IID_2_5_TransTime, "gb-t-46456", "trans-time", 0x00000070, NULL, FORMAT_SCALED16, ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+
+        Property_SetScale(thiz, 0.1);
 
         Property_SetUnit(thiz, "s");
 

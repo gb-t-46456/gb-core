@@ -11,7 +11,7 @@ void P_4_2_Battery_doGet(PropertyOperation *o, Product *product)
 {
     (void) product;
 
-    o->value = JsonValue_NewInteger(get_4_2_Battery());
+    o->value = JsonValue_NewInteger((int32_t) get_4_2_Battery());
     if (o->value != NULL)
     {
         o->status = IOT_STATUS_COMPLETED;

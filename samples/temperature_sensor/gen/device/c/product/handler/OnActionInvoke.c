@@ -5,6 +5,8 @@
 
 void OnActionInvoke(ActionOperation *o, void *product)
 {
+    (void) product;
+
     switch (o->aid.siid)
     {
         default:

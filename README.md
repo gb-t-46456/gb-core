@@ -9,7 +9,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **编解码**：字节序、变长长度、业务 TLV / 嵌套 TLV / TLV8、属性值线上格式、CBOR（本地模型）。
 - **密码学**：SHA-256、HMAC、HKDF、PBKDF2、AES-128-CCM、P-256（ECDH / ECDSA）、SPAKE2+、设备凭据与证书链。
 - **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容旧版 `gb://` 与 `gb-t-46456://add`。
-- **物模型**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `xiot-codegen` 生成 TinySpec 设备代码，同时生成等价的 GB 物模型表（`gen/gb_model.c/.h`）；运行时实例与约束校验、CBOR 编码用于本地模型查询。
+- **物模型**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 直接生成 TinySpec 设备代码（`samples/<name>/gen/device/c/`），同时生成等价的 GB 物模型表（`gen/gb_model.c/.h`）；运行时实例与约束校验、CBOR 编码用于本地模型查询。
 - **物模型桥接**：`gbbridge`（公开头文件 `gbcore/gb_bridge.h`）把 `gb_server` 的属性读写/动作/事件与 TinySpec 生成的产品代码连接起来，应用只需实现生成契约 `impl/product_impl.h` 中的设备行为。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
 - **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密、MsgID 重放检查。
@@ -28,8 +28,9 @@ src/transport/         传输帧与可靠传输、安全会话帧
 src/stack/             设备端服务编排（关联、会话、ACL、产品信息、业务）
 src/bridge/             gb_bridge.c：gb_server ↔ TinySpec 生成产品代码桥接
 src/platform/          跨平台平台适配与可选 UDP socket 模块
-samples/               四个示例设备：model.json、生成代码 gen/、手写 product_impl.c / main.c
-tools/generate_samples.py  物模型 JSON → xiot-codegen 生成代码 + GB 模型表
+samples/               四个示例设备：model.json、生成代码 gen/（device/c + gb_model.c/.h）、手写 product_impl.c / main.c
+tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
+gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
 tests/                 CTest 测试套件（codec / crypto / transport / stack / bridge）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
@@ -42,7 +43,7 @@ third_party/tiny-spec  必需子模块（TinySpec 产品框架；供 gbbridge �
 - C99 编译器与 CMake ≥ 3.16。
 - Git 子模块 `third_party/tiny-core`（构建必需；凭据 JSON 解析与 TinySpec 分配器）。若通过安装包或独立目录提供，可设置 `CMAKE_PREFIX_PATH` 查找 `tinycore`，或设置 `-DGB_TINYCORE_DIR=/path/to/tiny-core`。
 - Git 子模块 `third_party/tiny-spec`（构建 `gbbridge` 与示例生成代码必需；`gbcore` 本身与 `gbudp` 不依赖它）。若通过安装包或独立目录提供，可设置 `CMAKE_PREFIX_PATH` 查找 `tinyspec 1.4`，或设置 `-DGB_TINYSPEC_DIR=/path/to/tiny-spec`。
-- 重新生成示例代码需要 `xiot-codegen`（可用 `--xiot-codegen`、`$XIOT_CODEGEN` 或 PATH 指定）；日常构建使用仓库中已提交的生成代码，无需安装 `xiot-codegen`。
+- 重新生成示例代码需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，也可用 `--generator`、`$GB_DEVICE_GENERATOR` 或 PATH 指定；工作区中同级的 `../gb-device-generator/dist/cli.js` 也会自动使用）以及 Python 3（生成 `gb_model.c/.h`）；日常构建使用仓库中已提交的生成代码，无需安装这些工具。
 - `gbudp` 可选模块在 POSIX 使用 socket，在 Windows 使用 Winsock2；不需要网络栈适配器的 MCU 可以关闭它。
 
 初始化子模块：
@@ -88,14 +89,17 @@ ctest --test-dir build-sanitize --output-on-failure
 示例设备的物模型以 JSON 描述（如 `samples/lighting/model.json`），生成流程如下：
 
 1. 编辑 `samples/<name>/model.json`。
-2. 运行 `python3 tools/generate_samples.py [--only <name>]`。
-   - 脚本把 GB 原生格式映射为 `xiot-codegen` 可接受的格式（`scaled16/32` → 对应整数、`bitmask8/16` → 无符号整数、`uint8_array` → `string`），并去掉生成器不支持的 `["argument"]` 访问、位图值列表描述与事件参数后交给 `xiot-codegen --role=device --lang=c`；
-   - 生成的 TinySpec 产品代码写入 `samples/<name>/gen/device/c/`（产品工厂 `Product_Create`、处理器、`impl/product_impl.h` 契约、事件/动作结果封装）；
-   - 脚本同时从原始 `model.json` 生成保留完整 GB 元数据（格式、访问位、缩放、范围、值列表、单位、动作/事件参数）的 `gen/gb_model.c/.h`，并把无参动作原型规范化为 `(void)` 以通过严格 C99 告警。
-3. 实现 `gen/device/c/impl/product_impl.h` 中声明的属性 getter/setter 与动作函数（参考各示例的 `product_impl.c`），并在 `setup` 中绑定状态；局部状态变化用 `gb_bridge_notify_property()` 上报，事件使用生成的事件函数（如 `event_3_1_overheat_protection()`）。
-4. `main.c` 只需提供生成的产品工厂（`Product_Create`）、GB 模型工厂（`gb_sample_model_<name>()`）以及 `setup` / `tick` 回调。
+2. 运行生成脚本：
+   - macOS / Linux：`./gen.sh`（可带 `--only <name>` 只生成指定示例）
+   - Windows：`gen.bat`（参数相同）
+   - 也可以直接运行 `python3 tools/generate_samples.py [--only <name>]`。
+3. 脚本执行两步生成：
+   - 调用 `gb-device-generator --spec samples/<name>/model.json --role device --lang c --out samples/<name>/gen`，直接使用原始物模型生成 TinySpec 产品代码到 `samples/<name>/gen/device/c/`（产品工厂 `Product_Create`、处理器、`impl/product_impl.h` 契约、事件/动作结果封装）。生成器原生支持 GB 格式与约束（`scaled16/32` 与 `Property_SetScale`、`bitmask8/16`、`uint8_array`、`timed-write`、`argument`/`scene` 与事件参数等），不需要再清理或映射模型。
+   - 从同一个 `model.json` 生成保留完整 GB 元数据（格式、访问位、缩放、范围、值列表、单位、动作/事件参数）的 `gen/gb_model.c/.h`，供 `gb_server` 与 `gb_bridge` 使用。
+4. 实现 `gen/device/c/impl/product_impl.h` 中声明的属性 getter/setter 与动作函数（参考各示例的 `product_impl.c`），并在 `setup` 中绑定状态；局部状态变化用 `gb_bridge_notify_property()` 上报，事件使用生成的事件函数（如 `event_3_1_overheat_protection()`）。
+5. `main.c` 只需提供生成的产品工厂（`Product_Create`）、GB 模型工厂（`gb_sample_model_<name>()`）以及 `setup` / `tick` 回调。
 
-生成代码随仓库提交，构建和运行示例不需要 `xiot-codegen`；修改物模型后重新运行生成脚本并连同 `gen/` 一起提交。`gb_bridge` 通过 TinySpec 属性读写、动作调用、事件通知和属性变化通知完成两套模型的转换，不依赖 `gbudp`。
+生成代码随仓库提交，构建和运行示例不需要 Node.js、`gb-device-generator` 或 Python；修改物模型后重新运行生成脚本并连同 `gen/` 一起提交。`gb_bridge` 通过 TinySpec 属性读写、动作调用、事件通知和属性变化通知完成两套模型的转换，不依赖 `gbudp`。
 
 ## 示例设备
 

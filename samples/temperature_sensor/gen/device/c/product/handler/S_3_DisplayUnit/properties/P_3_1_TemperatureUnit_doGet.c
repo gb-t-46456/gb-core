@@ -11,7 +11,7 @@ void P_3_1_TemperatureUnit_doGet(PropertyOperation *o, Product *product)
 {
     (void) product;
 
-    o->value = JsonValue_NewInteger(get_3_1_TemperatureUnit());
+    o->value = JsonValue_NewInteger((int32_t) get_3_1_TemperatureUnit());
     if (o->value != NULL)
     {
         o->status = IOT_STATUS_COMPLETED;

@@ -10,7 +10,7 @@ Property * P_2_9_JogDirection(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_9_JogDirection, "gb-t-46456", "jog-direction", 0x00003977, NULL, FORMAT_UINT8, 0, NULL);
+        thiz = Property_NewInstance(IID_2_9_JogDirection, "gb-t-46456", "jog-direction", 0x00003977, NULL, FORMAT_UINT8, ACCESS_ARGUMENT, NULL);
         if (thiz == NULL)
         {
             break;

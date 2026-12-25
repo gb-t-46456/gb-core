@@ -10,11 +10,13 @@ Property * P_2_3_CurrentTemperature(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_3_CurrentTemperature, "gb-t-46456", "current-temperature", 0x00000068, NULL, FORMAT_INT16, ACCESS_RN, NULL);
+        thiz = Property_NewInstance(IID_2_3_CurrentTemperature, "gb-t-46456", "current-temperature", 0x00000068, NULL, FORMAT_SCALED16, ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+
+        Property_SetScale(thiz, 1.0);
 
         Property_SetUnit(thiz, "C");
 

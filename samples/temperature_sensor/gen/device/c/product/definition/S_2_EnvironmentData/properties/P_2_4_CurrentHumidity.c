@@ -10,11 +10,13 @@ Property * P_2_4_CurrentHumidity(void)
 
     do
     {
-        thiz = Property_NewInstance(IID_2_4_CurrentHumidity, "gb-t-46456", "current-humidity", 0x00000069, NULL, FORMAT_UINT16, ACCESS_RN, NULL);
+        thiz = Property_NewInstance(IID_2_4_CurrentHumidity, "gb-t-46456", "current-humidity", 0x00000069, NULL, FORMAT_SCALED16, ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+
+        Property_SetScale(thiz, 1.0);
 
         Property_SetUnit(thiz, "%");
 

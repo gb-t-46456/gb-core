@@ -11,7 +11,7 @@ void P_5_1_CurrentPower_doGet(PropertyOperation *o, Product *product)
 {
     (void) product;
 
-    o->value = JsonValue_NewInteger(get_5_1_CurrentPower());
+    o->value = JsonValue_NewInteger((int32_t) get_5_1_CurrentPower());
     if (o->value != NULL)
     {
         o->status = IOT_STATUS_COMPLETED;

@@ -1,0 +1,134 @@
+# 移植指南（RTOS / MCU / ESP32）
+
+`gb-core` 的核心库只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发桥接。
+
+## 1. 平台适配层
+
+公开接口见 `include/gbcore/gb_platform.h`：
+
+```c
+void gb_platform_random(uint8_t *buffer, size_t length);
+uint64_t gb_platform_monotonic_ms(void);
+uint64_t gb_platform_wall_seconds(void);
+void gb_platform_sleep_ms(uint32_t milliseconds);
+```
+
+`src/platform/gb_platform.c` 按下列条件选择实现：
+
+1. **`GB_PLATFORM_USER`**（优先级最高）：应用实现 `gb_port_random_bytes()` 与 `gb_port_monotonic_ms()`；`gb_platform_wall_seconds()` 默认使用 C 标准库 `time(NULL)`（需要 RTC 时可在应用中自行覆盖或保证 `time()` 可用），`gb_platform_sleep_ms()` 通过忙等单调时钟实现（MCU 上通常不需要调用，或可自行替换）。
+2. **`ESP_PLATFORM` / `ESP32`**：使用 ESP-IDF 的 `esp_random()`、`esp_timer_get_time()`、`time()` 与 FreeRTOS `vTaskDelay()`，无需额外配置。
+3. **`_WIN32`**：使用 `BCryptGenRandom`、`QueryPerformanceCounter`、`GetSystemTimeAsFileTime`、`Sleep`。
+4. **POSIX（macOS / Linux / 其他类 Unix）**：使用 `getrandom` / `/dev/urandom`、`clock_gettime(CLOCK_MONOTONIC)`、`gettimeofday`、`nanosleep`。
+
+注意：
+
+- `gb_platform_random()` 在 POSIX 实现末尾有一个伪随机兜底，仅用于没有熵源的桌面测试环境；**生产 MCU 必须提供硬件/系统 CSPRNG**，否则安全会话与 PAKE 没有安全性。
+- 单调时钟必须不倒退、正常产品生命周期内不回绕；建议毫秒精度。
+- `gb_platform_sleep_ms()` 只被少量同步/辅助场景使用，主循环应以非阻塞方式运行。
+
+### 自定义平台示例（裸机 / FreeRTOS）
+
+编译时定义 `GB_PLATFORM_USER`，并在应用中提供钩子：
+
+```c
+#include "gbcore/gb_platform.h"
+
+void gb_port_random_bytes(uint8_t *buffer, size_t length)
+{
+    /* 从硬件 TRNG / 系统熵源填充 buffer。 */
+}
+
+uint64_t gb_port_monotonic_ms(void)
+{
+    /* 返回毫秒级单调时间，例如 RTOS tick 换算或硬件定时器计数。 */
+}
+```
+
+CMake 中为目标添加：
+
+```cmake
+target_compile_definitions(my_device PRIVATE GB_PLATFORM_USER)
+```
+
+### ESP-IDF
+
+ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中把 `src/*.c` 加入 `SRCS`，把 `include` 加入 `INCLUDE_DIRS`，同时加入 tiny-core 的源码与头文件，或先用 CMake 交叉编译为静态库再链接进固件。
+
+目标平台默认 `GB_BUILD_UDP=ON`，但 ESP-IDF/lwIP 环境通常关闭：
+
+```cmake
+set(GB_BUILD_UDP OFF CACHE BOOL "" FORCE)
+set(GB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GB_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+set(GB_INSTALL OFF CACHE BOOL "" FORCE)
+set(GB_TINYCORE_DIR "/path/to/tiny-core")
+```
+
+`gbudp` 依赖 POSIX socket / Winsock；lwIP 或其他网络栈不要构建它。
+
+## 2. 接入网络栈
+
+协议栈不要求 UDP socket 模块。应用只需要：
+
+1. 收到任意 UDP 数据报时，构造 `gb_peer`（IPv4 地址放在 `address[0..3]`，IPv6 地址放在 `address[0..15]` 并置 `is_ipv6 = true`，端口为网络字节序转换后的主机序），调用：
+
+```c
+gb_server_handle_datagram(server, &from, data, len);
+```
+
+2. 提供 `gb_server_send_fn` 回调，把 `data[0..len)` 发送到目标 `gb_peer`：
+
+```c
+static void send_to_peer(void *user, const gb_peer *to,
+                         const uint8_t *data, size_t len)
+{
+    /* socket_sendto / raw lwIP pbuf / 串口网关 */
+}
+```
+
+3. 周期性（建议每 10 ms 或每次主循环）调用定时器：
+
+```c
+gb_server_tick(server, gb_platform_monotonic_ms());
+```
+
+典型任务结构（FreeRTOS）：
+
+```c
+for (;;) {
+    /* 阻塞等待网络报文或一个 10 ms 超时 */
+    receive_packet_or_timeout(pkt, sizeof(pkt), 10);
+    if (got_packet)
+        gb_server_handle_datagram(server, &from, pkt, pkt_len);
+    gb_server_tick(server, gb_platform_monotonic_ms());
+    device_poll(server); /* 可选：传感器/执行器模拟，调用 set_property / emit_event */
+}
+```
+
+也可以把收包放在独立网络任务中，但需要保证 `gb_server_handle_datagram`、`gb_server_tick` 与本地 `gb_server_set_property` 等调用不会被并发执行（用互斥锁或消息队列串行化到同一任务）。
+
+## 3. 内存与资源
+
+- 本实现使用标准 C 堆分配（`malloc` / `calloc` / `realloc` / `free`，凭据解析使用 tiny-core 的 `tiny_malloc` 等）。移植时需提供足够堆空间，或按需裁剪功能。
+- 每个服务端的对端上下文上限为 `GB_SERVER_MAX_PEERS`（默认 8），会话上限 `GB_SERVER_MAX_SESSIONS`（8），ACL 记录上限默认 32（可配置），动作处理器上限 16（`GB_SERVER_MAX_ACTION_HANDLERS`）。
+- 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
+- 物模型以静态常量结构体保存在 flash/rodata，运行时实例只为属性当前值分配 `gb_value`。
+- 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。
+
+## 4. 凭据与 Attestation
+
+- 无凭据时可以不链接证书相关功能：`gb_server_config.credentials` 默认 `NULL`，设备仍可完成关联、会话与业务交互，Attestation 返回 `GB_ASSOC_CERT_NOT_FOUND`。
+- 有凭据时，主机侧可用 `gb_credentials_from_json_text()` 加载 JSON 或 `gb_credentials_from_pem_memory()` 从 PEM 构造；嵌入式设备建议在主机上解析/准备凭据后，将设备私钥标量、PEM 与长度前缀证书链以常量或安全存储方式写入设备，并自行填充 `gb_credentials` 所需字段（字段定义见 `include/gbcore/gb_crypto.h`）。
+- 存储在设备上的私钥应放在受保护存储区（如 ESP32 NVS 加密分区 / eFuse / 外部安全芯片），不要把私钥硬编码在公开固件中。
+- 凭据 JSON 解析依赖 tiny-core 的 JSON 模块；如果设备端只使用静态凭据结构，可关闭 JSON 加载路径，但当前库仍会编译 `gb_credentials.c` 并链接 tiny-core。
+
+## 5. 编译与集成检查清单
+
+- [ ] 选择平台实现：POSIX / Windows / ESP-IDF 自动生效，其他环境定义 `GB_PLATFORM_USER` 并实现两个钩子。
+- [ ] 提供可靠的 CSPRNG（不要依赖桌面兜底伪随机）。
+- [ ] 提供毫秒级单调时钟，并在主循环/定时任务中定期调用 `gb_server_tick()`。
+- [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
+- [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
+- [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）。
+- [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
+- [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂。

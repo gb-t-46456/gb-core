@@ -1,0 +1,86 @@
+# AGENTS.md
+
+面向后续 AI / 开发者的项目速览。开始工作前请先读本文件、`doc/DESIGN.md` 与 `doc/PORTING.md`。
+
+## 项目是什么
+
+本仓库是 GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）**设备端协议栈**的跨平台 C99 实现：
+
+- 目标平台：macOS / Windows / Linux、RTOS 与 MCU（ESP32 等）；协议核心只依赖 C99 标准库与可替换的 `gb_platform` 适配层。
+- 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配；其他网络栈直接调用 `gb_server_handle_datagram()`。
+- 提供四个带完整物模型的示例设备（调光照明、智能插座、温湿度传感器、电动窗帘）。
+- `third_party/tiny-core` 是必需的构建子模块（凭据 JSON 解析与分配器）；`third_party/tiny-spec` 是规范参考子模块，不参与库编译。
+
+## 硬性约束
+
+1. **C99，可移植**。公共头文件与核心实现只使用 C99 标准库；平台相关代码集中在 `src/platform/`。不使用 POSIX 专有 API 作为核心依赖，不引入第三方运行时（tiny-core 除外）。
+2. **平台钩子可替换**。裸机 / RTOS 通过编译宏 `GB_PLATFORM_USER` 提供 `gb_port_random_bytes()` 与 `gb_port_monotonic_ms()`；ESP-IDF 目标已内置 `ESP_PLATFORM` / `ESP32` 分支；desktop 使用 POSIX / Windows 实现。
+3. **可选 UDP 模块**。`GB_BUILD_UDP=OFF` 时必须仍能构建核心库与测试（测试不依赖 UDP socket）；新增核心功能不得依赖 `gbudp`。
+4. **协议实现对齐共享规范**。参考同工作区 `gb-core-swift` 的协议行为（`Sources/GBStack`、`Sources/GBTransport`、`Sources/GBModel`、`Sources/GBCodec`、`Sources/GBCrypto`、`Sources/GBPairing`）。修改行为需保持两端一致，必要时同步更新 C 测试与文档。
+5. **规格以第 1 部分 Markdown 为准**：`/Users/ouyang/works/gb-t-46456/standard-docs/gb-iot/智能家居互联互通_第1部分_局域网接入要求_12221500_清稿.md`。第 1 部分与第 2 部分操作码 / mDNS 键不一致时以第 1 部分为准。**不要读取 `gb-iot/doc/` 里的 docx（用户明确要求）；只有用户明确核对原件时才动它**。
+6. **物模型 URN 命名空间固定为 `gb-t-46456`**，不要写回 `gb-spec`。
+7. **改动实现必须同步文档**：涉及行为或接口时更新 `README.md`、`doc/DESIGN.md`、`doc/PORTING.md` 与本文件。
+8. **`.DS_Store` 与 `build/` 不提交**；shell 命令使用绝对路径或先 `cd` 到本仓库，避免 cwd 漂移写错文件。
+9. **不得破坏工作区其他仓库的未提交改动**（`standard-docs`、`gb-iot-html`、`gb-iot/doc`、`gb-iot/media` 等）。不要提交或推送，除非用户明确要求。
+
+## 模块速查
+
+```
+include/gbcore/         公开 C API
+src/codec/              gb_codec.c：字节序、变长长度、TLV/TLV8、属性值线上编解码、CBOR
+src/crypto/             SHA-256/HMAC/HKDF/PBKDF2、AES-128-CCM、P-256、SPAKE2+、凭据
+src/model/              gb_model.c：设备类型 URN、物模型定义/实例、约束校验、CBOR 模型编码
+src/qr/                 gb_qr.c：附录 E.1 配网二维码、CRC16/IH、旧格式兼容
+src/transport/          gb_transport.c 可靠传输；gb_session.c 安全会话帧
+src/stack/              gb_server.c 核心与传输桥接；gb_server_association.c 关联；
+                        gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务
+src/platform/           gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器
+samples/                四个示例设备与共享运行器 gb_sample_run()
+tests/                  test_codec / test_crypto / test_transport / test_stack
+```
+
+## 协议实现要点（避免踩坑）
+
+- **分层**：传输帧 → 安全会话层（明文/加密）→ 业务层 `OpCode(1) | Data`。多字节整数除注明外均为小端。
+- **可靠传输同步**：SyncRequest 无选项；SyncResponse 带响应方 4 字节随机数 `syncNonce` 与参数；SyncConfirm 必须回显 SyncResponse 的随机数。默认 MSS 1400、窗口 4、接收缓冲 8192、最大消息 65535。服务端每个对端的可靠传输由 `gb_peer_context` 按默认配置创建。
+- **安全会话 Nonce**：`Direction(1) || SessionFlag(1) || SessionID(对端,2 LE) || MsgID(4 LE) || 0x00[5]`，共 13 字节（曾因只清零 4 字节导致末字节未初始化，测试随机失败）。AAD = `[SrcDID] || [DstDID]`。先校验 MIC 再检查 `msgId > rx_msg_id`。
+- **业务 TLV**：业务 tag 2 字节 `CID<<8 | PID/AID/EID`（CID 高字节在前），嵌套 tag 1 字节 PID；变长长度 1 字节 <0x80，2 字节 `110xxxxx 10xxxxxx`，3 字节 `1110xxxx 10xxxxxx 10xxxxxx`。**成功项** `[tag2][varLen][value]`；**失败项** `[tag2][0x00][feedback u16 LE]`（共 5 字节，不是普通 TLV，通用 TLV 解码器无法直接混合解析）。
+- **操作码**：属性读 `0x58/0x59`、写 `0x5A/0x5B`、定时写 `0x5C`、动作 `0x5D/0x5E`、定时动作 `0x5F`、属性上报 `0x60`、事件上报 `0x61`、心跳 `0x4A`、ACL 查询 `0x21/0x22`、删除 `0x23/0x24`、通知 `0x25`；不支持的操作码回 `0xFF | opcode`。
+- **返回码**：`0 SUCCESS`、`1 FAILURE`、`11 PARTIAL_SUCCESS`、`12 VALID_TIME_EXPIRED`、`13 TIMED_VALIDATION_UNSUPPORTED`、`14 TIME_NOT_SYNCHRONIZED`。定时写/调用校验顺序：14 → 12 → 13。
+- **本地模型**：请求 `JobID u32 LE | Offset u32 LE`；首段响应带 `RetCode | 存储形式 | SHA256 | Segment`；分段 `JobID4 | TotalSize4 | Offset4 | SegLen2 | Data`。响应分段大小受对端 `max_rx_buf` 约束。
+- **CBOR**：数字字符串 key 按无符号整数编码（`"2"` → `0x02`），排序时数字 key 在前、其余字符串按 `strcmp`；测试断言已按此语义校验。
+- **配网二维码**：附录 E.1 能力位 2 与 5 同时置位；口令来源 `0x03 scanProductQR`；No-OOB 禁止携带；`m` 厂商扩展 `v1.` 承载 DID 后 8 字节、地址、端口。实现约定见 `gb_qr.c` 与 `gb-core-swift/doc/PAIRING_QR.md`。
+- **配置关联**：PBKDFParamReq 35 字节；上下文 `SHA256("<GB IISH PAKE V1>" || 请求载荷 || 完整响应载荷)`。静态口令使用配置 salt/iterations；动态口令每次新 salt、iter=1；No-OOB 固定参数。AttestReq 使用 `i2rKey`、nonce `0x41||0x00[11]`、明文 `Nonce16 | CertChainFlag1`、MIC8；无凭据返回 `GB_ASSOC_CERT_NOT_FOUND(0x0F)` 且不计失败次数。Provision 使用 `HKDF(kae[16..31], salt=kae[0..31], info="provision")` 派生 LTK / SK。
+- **业务返回与 ACL**：读只读/只写属性按反馈码返回；无控制权限的写请求返回失败并附 `UNAUTHORIZED` 失败项；ACL 查询/删除需要全部权限。
+- **平台**：`gb_platform_random` 失败兜底仅用于桌面测试，MCU 必须实现硬件/系统 RNG。
+
+## 构建、测试与示例
+
+```bash
+cmake -S . -B build -DGB_BUILD_TESTS=ON -DGB_WARNINGS_AS_ERRORS=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Sanitizer：
+
+```bash
+cmake -S . -B build-sanitize -DGB_BUILD_TESTS=ON -DGB_ENABLE_SANITIZERS=ON
+cmake --build build-sanitize -j
+ctest --test-dir build-sanitize --output-on-failure
+```
+
+测试套件：
+
+- `test_codec`：字节序、变长长度、TLV/TLV8、属性值严格编解码、CBOR、QR、物模型辅助函数。
+- `test_crypto`：SHA-256/HMAC/HKDF/PBKDF2、RFC 3610 AES-CCM、P-256、SPAKE2+、凭据解析与签名。
+- `test_transport`：传输帧编解码、可靠传输同步/分片/重传/重组、会话帧加解密与重放。
+- `test_stack`：UDP 数据报回环下的完整设备流程与异常分支（产品信息、本地模型分段、关联/Attestation/Provision、ACL/窗口、会话、属性/动作/事件、心跳、恢复出厂）；若检测到 `../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json` 会自动启用凭据相关断言（编译宏 `GB_TEST_CREDENTIALS_JSON`）。
+
+示例冒烟运行：
+
+```bash
+./build/samples/gb_sample_lighting --verbose
+```
+
+开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`。

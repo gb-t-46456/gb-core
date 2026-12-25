@@ -1,0 +1,1906 @@
+#include "test_util.h"
+
+#include "gbcore/gb_codec.h"
+#include "gbcore/gb_crypto.h"
+#include "gbcore/gb_model.h"
+#include "gbcore/gb_platform.h"
+#include "gbcore/gb_qr.h"
+#include "gbcore/gb_server.h"
+#include "gbcore/gb_session.h"
+#include "gbcore/gb_transport.h"
+
+#include "gb_crypto_internal.h"
+
+#include <stdlib.h>
+
+#define TEST_QUEUE_CAP 512
+#define TEST_BUF_SIZE 16384
+
+#define TEST_UTC_PROVISION 1700000000u
+#define TEST_UTC_SESSION 1700000010u
+#define TEST_UTC_SESSION_2 1700000020u
+#define TEST_FUTURE_TIME 2000000000u
+
+/* ------------------------------------------------------------------ */
+/* Test model                                                          */
+/* ------------------------------------------------------------------ */
+
+#define URN_POWER "urn:gb-t-46456:property:power:0000006e:gb:test-device:1"
+#define URN_BRIGHTNESS "urn:gb-t-46456:property:brightness:0000006f:gb:test-device:1"
+#define URN_MODE "urn:gb-t-46456:property:mode:00000070:gb:test-device:1"
+#define URN_NAME "urn:gb-t-46456:property:name:00000071:gb:test-device:1"
+#define URN_CONTROL "urn:gb-t-46456:property:control:00000072:gb:test-device:1"
+#define URN_ERRORS "urn:gb-t-46456:property:errors:00000073:gb:test-device:1"
+
+static const gb_value_list_entry power_value_list[] = {
+    { &(const gb_value){ .type = GB_VALUE_BOOL, .as = { .b = false } }, -1, "Off" },
+    { &(const gb_value){ .type = GB_VALUE_BOOL, .as = { .b = true } }, -1, "On" },
+};
+
+static const gb_value_list_entry error_value_list[] = {
+    { NULL, 0, "Overflow" },
+    { NULL, 1, "Overheat" },
+};
+
+static const int64_t brightness_range[] = { 0, 100, 2 };
+static const int64_t mode_range[] = { 0, 3, 1 };
+
+static const gb_property_def test_service2_properties[] = {
+    { 1, 2, URN_POWER, "Power", GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
+      GB_FORMAT_BOOL, power_value_list, 2, NULL, 0, NULL, 0.0, -1 },
+    { 2, 2, URN_BRIGHTNESS, "Brightness", GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
+      GB_FORMAT_UINT8, NULL, 0, brightness_range, 3, "%", 0.0, -1 },
+    { 3, 2, URN_MODE, "Mode", GB_ACCESS_READ,
+      GB_FORMAT_UINT8, NULL, 0, mode_range, 3, NULL, 0.0, -1 },
+    { 4, 2, URN_NAME, "Name", GB_ACCESS_READ | GB_ACCESS_WRITE,
+      GB_FORMAT_STRING, NULL, 0, NULL, 0, NULL, 0.0, 16 },
+    { 5, 2, URN_CONTROL, "Control", GB_ACCESS_WRITE,
+      GB_FORMAT_UINT8, NULL, 0, NULL, 0, NULL, 0.0, -1 },
+};
+
+static const gb_argument_def set_brightness_inputs[] = {
+    { URN_BRIGHTNESS },
+};
+
+static const gb_argument_def set_brightness_outputs[] = {
+    { URN_BRIGHTNESS },
+};
+
+static const gb_argument_def brightness_changed_args[] = {
+    { URN_BRIGHTNESS },
+};
+
+static const gb_action_def test_service2_actions[] = {
+    { 1, 2, "urn:gb-t-46456:action:toggle:00000068:gb:test-device:1",
+      "Toggle", NULL, 0, NULL, 0 },
+    { 2, 2, "urn:gb-t-46456:action:set-brightness:00000069:gb:test-device:1",
+      "Set brightness", set_brightness_inputs, 1, set_brightness_outputs, 1 },
+};
+
+static const gb_event_def test_service2_events[] = {
+    { 1, 2, "urn:gb-t-46456:event:brightness-changed:0000006a:gb:test-device:1",
+      "Brightness changed", brightness_changed_args, 1 },
+};
+
+static const gb_property_def test_service3_properties[] = {
+    { 1, 3, URN_ERRORS, "Errors", GB_ACCESS_READ | GB_ACCESS_NOTIFY,
+      GB_FORMAT_BITMASK16, error_value_list, 2, NULL, 0, NULL, 0.0, -1 },
+};
+
+static const gb_service_def test_services[] = {
+    { 2, "urn:gb-t-46456:service:dimmer-light:0000006b:gb:test-device:1",
+      "Dimmer light",
+      test_service2_properties, 5,
+      test_service2_actions, 2,
+      test_service2_events, 1 },
+    { 3, "urn:gb-t-46456:service:fault:0000006c:gb:test-device:1",
+      "Fault",
+      test_service3_properties, 1,
+      NULL, 0,
+      NULL, 0 },
+};
+
+static const gb_model_def test_model = {
+    "urn:gb-t-46456:device:test-device:00000000:gb:test-device:1",
+    "GB test device padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-",
+    test_services,
+    2,
+};
+
+/* ------------------------------------------------------------------ */
+/* Loopback harness                                                    */
+/* ------------------------------------------------------------------ */
+
+typedef struct byte_queue {
+    uint8_t *data[TEST_QUEUE_CAP];
+    size_t len[TEST_QUEUE_CAP];
+    size_t head;
+    size_t count;
+} byte_queue;
+
+static void queue_clear(byte_queue *q)
+{
+    while (q->count > 0) {
+        free(q->data[q->head]);
+        q->data[q->head] = NULL;
+        q->len[q->head] = 0;
+        q->head = (q->head + 1) % TEST_QUEUE_CAP;
+        q->count--;
+    }
+}
+
+static bool queue_push(byte_queue *q, const uint8_t *data, size_t len)
+{
+    if (q->count >= TEST_QUEUE_CAP) return false;
+    uint8_t *copy = (uint8_t *)malloc(len > 0 ? len : 1);
+    if (!copy) return false;
+    if (len > 0) memcpy(copy, data, len);
+    size_t index = (q->head + q->count) % TEST_QUEUE_CAP;
+    q->data[index] = copy;
+    q->len[index] = len;
+    q->count++;
+    return true;
+}
+
+static uint8_t *queue_pop(byte_queue *q, size_t *len)
+{
+    if (q->count == 0) return NULL;
+    size_t index = q->head;
+    uint8_t *data = q->data[index];
+    *len = q->len[index];
+    q->data[index] = NULL;
+    q->len[index] = 0;
+    q->head = (q->head + 1) % TEST_QUEUE_CAP;
+    q->count--;
+    return data;
+}
+
+typedef struct harness {
+    gb_server *server;
+    gb_peer peer;
+    gb_reliable_transport transport;
+    gb_reliable_config transport_config;
+    byte_queue to_server;
+    byte_queue to_client;
+    byte_queue incoming;
+    gb_session_cipher cipher;
+    bool has_cipher;
+    uint32_t tx_msg_id;
+    uint32_t last_rx_msg_id;
+    int sync_events;
+} harness;
+
+static void harness_client_send_raw(void *user, const uint8_t *data, size_t len)
+{
+    harness *h = (harness *)user;
+    queue_push(&h->to_server, data, len);
+}
+
+static void harness_client_on_message(void *user, const uint8_t *data, size_t len)
+{
+    harness *h = (harness *)user;
+    queue_push(&h->incoming, data, len);
+}
+
+static void harness_client_on_event(void *user, gb_transport_event_type event,
+                                    uint8_t result_code, const char *detail)
+{
+    (void)result_code;
+    (void)detail;
+    harness *h = (harness *)user;
+    if (event == GB_TRANSPORT_EVENT_SYNC_COMPLETED) h->sync_events++;
+}
+
+static void harness_server_send(void *user, const gb_peer *to,
+                                const uint8_t *data, size_t len)
+{
+    (void)to;
+    harness *h = (harness *)user;
+    queue_push(&h->to_client, data, len);
+}
+
+static bool harness_init(harness *h, const gb_model_def *model,
+                         const gb_server_config *config,
+                         const gb_reliable_config *transport_config)
+{
+    memset(h, 0, sizeof(*h));
+    h->peer.is_ipv6 = false;
+    h->peer.port = 46456;
+    h->peer.address[0] = 192;
+    h->peer.address[1] = 168;
+    h->peer.address[2] = 1;
+    h->peer.address[3] = 20;
+    gb_reliable_config_default(&h->transport_config);
+    if (transport_config) h->transport_config = *transport_config;
+    if (!gb_reliable_init(&h->transport, &h->transport_config, h,
+                          harness_client_send_raw, harness_client_on_message,
+                          harness_client_on_event)) {
+        return false;
+    }
+    h->server = gb_server_create(config, model, h, harness_server_send);
+    if (!h->server) {
+        gb_reliable_free(&h->transport);
+        return false;
+    }
+    return true;
+}
+
+static void harness_free(harness *h)
+{
+    if (h->server) gb_server_destroy(h->server);
+    h->server = NULL;
+    gb_reliable_free(&h->transport);
+    queue_clear(&h->to_server);
+    queue_clear(&h->to_client);
+    queue_clear(&h->incoming);
+}
+
+static bool harness_pump(harness *h, uint64_t now)
+{
+    for (int round = 0; round < 20000; round++) {
+        if (h->to_server.count > 0) {
+            size_t len = 0;
+            uint8_t *wire = queue_pop(&h->to_server, &len);
+            gb_server_handle_datagram(h->server, &h->peer, wire, len);
+            free(wire);
+            continue;
+        }
+        if (h->to_client.count > 0) {
+            size_t len = 0;
+            uint8_t *wire = queue_pop(&h->to_client, &len);
+            gb_transport_frame frame;
+            gb_transport_frame_init(&frame);
+            if (gb_transport_frame_decode(wire, len, &frame)) {
+                gb_reliable_receive(&h->transport, &frame, now);
+                gb_transport_frame_free(&frame);
+            }
+            free(wire);
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool harness_sync(harness *h)
+{
+    uint64_t now = gb_platform_monotonic_ms();
+    gb_reliable_initiate_sync(&h->transport, now);
+    bool ok = harness_pump(h, now);
+    return ok && h->transport.is_synced && h->sync_events >= 1;
+}
+
+static bool client_send_message(harness *h, const uint8_t *message, size_t len)
+{
+    uint64_t now = gb_platform_monotonic_ms();
+    if (gb_reliable_send(&h->transport, message, len, now) != 0) return false;
+    return harness_pump(h, now);
+}
+
+static bool client_send_plain(harness *h, uint8_t opcode,
+                              const uint8_t *data, size_t len)
+{
+    gb_buf payload;
+    gb_buf_init(&payload);
+    bool ok = gb_buf_append_byte(&payload, opcode) &&
+              (len == 0 || gb_buf_append(&payload, data, len));
+    gb_buf wire;
+    gb_buf_init(&wire);
+    if (ok) ok = gb_session_encode_plain(0, NULL, NULL, payload.data, payload.len, &wire);
+    gb_buf_free(&payload);
+    if (ok) ok = client_send_message(h, wire.data, wire.len);
+    gb_buf_free(&wire);
+    return ok;
+}
+
+static bool client_pop_plain(harness *h, uint8_t *out, size_t cap, size_t *out_len)
+{
+    size_t len = 0;
+    uint8_t *message = queue_pop(&h->incoming, &len);
+    if (!message) return false;
+    gb_session_plain_frame frame;
+    gb_session_plain_frame_init(&frame);
+    bool ok = gb_session_decode_plain(message, len, &frame);
+    free(message);
+    if (!ok) {
+        gb_session_plain_frame_free(&frame);
+        return false;
+    }
+    if (frame.payload.len > cap) {
+        gb_session_plain_frame_free(&frame);
+        return false;
+    }
+    if (frame.payload.len > 0) memcpy(out, frame.payload.data, frame.payload.len);
+    *out_len = frame.payload.len;
+    gb_session_plain_frame_free(&frame);
+    return true;
+}
+
+static bool client_pop_encrypted(harness *h, uint8_t *out, size_t cap, size_t *out_len)
+{
+    if (!h->has_cipher) return false;
+    size_t len = 0;
+    uint8_t *message = queue_pop(&h->incoming, &len);
+    if (!message) return false;
+    gb_session_frame frame;
+    gb_session_frame_init(&frame);
+    gb_session_open_result result = gb_session_open(&h->cipher, message, len, &frame);
+    free(message);
+    if (result != GB_SESSION_OPEN_OK) {
+        gb_session_frame_free(&frame);
+        return false;
+    }
+    if (frame.msg_id <= h->last_rx_msg_id) {
+        gb_session_frame_free(&frame);
+        return false;
+    }
+    h->last_rx_msg_id = frame.msg_id;
+    if (frame.payload.len > cap) {
+        gb_session_frame_free(&frame);
+        return false;
+    }
+    if (frame.payload.len > 0) memcpy(out, frame.payload.data, frame.payload.len);
+    *out_len = frame.payload.len;
+    gb_session_frame_free(&frame);
+    return true;
+}
+
+static bool client_session_send(harness *h, uint8_t opcode,
+                                const uint8_t *data, size_t len)
+{
+    if (!h->has_cipher) return false;
+    gb_buf payload;
+    gb_buf_init(&payload);
+    bool ok = gb_buf_append_byte(&payload, opcode) &&
+              (len == 0 || gb_buf_append(&payload, data, len));
+    gb_buf wire;
+    gb_buf_init(&wire);
+    if (ok) {
+        ok = gb_session_seal(&h->cipher, payload.data, payload.len, h->tx_msg_id,
+                             0, NULL, NULL, &wire);
+    }
+    gb_buf_free(&payload);
+    if (ok) {
+        h->tx_msg_id++;
+        ok = client_send_message(h, wire.data, wire.len);
+    }
+    gb_buf_free(&wire);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+static uint16_t read_u16_le(const uint8_t *p)
+{
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint32_t read_u32_le(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint16_t read_u16_be(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+static bool append_business_tlv(gb_buf *out, uint16_t tag,
+                                const uint8_t *value, size_t len)
+{
+    uint8_t length[3];
+    size_t length_len = 0;
+    if (!gb_var_length_encode((uint16_t)len, length, &length_len)) return false;
+    uint8_t tag_bytes[2] = { (uint8_t)(tag >> 8), (uint8_t)(tag & 0xFFu) };
+    return gb_buf_append(out, tag_bytes, 2) &&
+           gb_buf_append(out, length, length_len) &&
+           (len == 0 || gb_buf_append(out, value, len));
+}
+
+static bool server_set_bool(gb_server *server, uint8_t service, uint8_t property,
+                            bool value)
+{
+    gb_value v;
+    memset(&v, 0, sizeof(v));
+    v.type = GB_VALUE_BOOL;
+    v.as.b = value;
+    return gb_server_set_property(server, service, property, &v, false);
+}
+
+static bool server_set_unsigned(gb_server *server, uint8_t service,
+                                uint8_t property, uint64_t value)
+{
+    gb_value v;
+    memset(&v, 0, sizeof(v));
+    v.type = GB_VALUE_UNSIGNED;
+    v.as.u = value;
+    return gb_server_set_property(server, service, property, &v, false);
+}
+
+static bool server_set_string(gb_server *server, uint8_t service,
+                              uint8_t property, const char *value)
+{
+    gb_value *v = gb_value_new_string(value);
+    if (!v) return false;
+    bool ok = gb_server_set_property(server, service, property, v, false);
+    gb_value_free(v);
+    return ok;
+}
+
+static uint64_t model_unsigned(const gb_server *server, uint8_t service,
+                               uint8_t property, bool *ok)
+{
+    const gb_value *v = gb_model_property_value_const(gb_server_model_const(server),
+                                                      service, property);
+    uint64_t value = 0;
+    bool valid = v && gb_value_as_u64(v, &value);
+    if (ok) *ok = valid;
+    return valid ? value : 0;
+}
+
+static void make_test_config(gb_server_config *config)
+{
+    gb_server_config_init_from_model(config, &test_model, "Test Lamp");
+    for (size_t i = 0; i < sizeof(config->did); i++)
+        config->did[i] = (uint8_t)(0x10 + i);
+    const char *first10 = "1357924680";
+    int check = gb_passcode_check_digit(first10);
+    CHECK(check >= 0);
+    memcpy(config->static_passcode, first10, 10);
+    config->static_passcode[10] = (char)('0' + (check >= 0 ? check : 0));
+    config->static_passcode[11] = '\0';
+    for (size_t i = 0; i < 16; i++) config->pake_salt[i] = (uint8_t)(0x20 + i);
+    config->pake_salt_len = 16;
+    config->pake_iterations = 1000;
+    config->heartbeat_period = 5;
+    config->heartbeat_enabled = true;
+    config->auto_report_changes = true;
+    config->supports_timed_validation = true;
+    config->association_window_initially_open = true;
+    config->association_window_duration_sec = 600;
+    config->max_failed_attempts = 2;
+    config->capability = GB_CAP_SIMULATOR_DEFAULT;
+    strcpy(config->product_info_query_id, "1000");
+}
+
+static bool append_config(const gb_server_config *config, gb_buf *out)
+{
+    return gb_buf_append_byte(out, GB_INFO_SUCCESS) &&
+           gb_buf_append_byte(out, (uint8_t)config->model_id_len) &&
+           gb_buf_append(out, config->model_id, config->model_id_len) &&
+           gb_buf_append(out, config->category_code, 3) &&
+           gb_buf_append_u32_le(out, config->heartbeat_period) &&
+           gb_buf_append_byte(out, config->model_storage_type) &&
+           gb_buf_append_byte(out, config->feature) &&
+           gb_buf_append_byte(out, (uint8_t)strlen(config->product_info_query_id)) &&
+           gb_buf_append(out, config->product_info_query_id,
+                         strlen(config->product_info_query_id));
+}
+
+/* ------------------------------------------------------------------ */
+/* SPAKE2 / association helpers                                        */
+/* ------------------------------------------------------------------ */
+
+typedef struct pake_result {
+    uint8_t kae[32];
+    uint8_t i2r[16];
+    uint8_t r2i[16];
+    uint8_t challenge[16];
+} pake_result;
+
+static bool harness_send_pbkdf(harness *h, uint8_t source, uint8_t has_params,
+                               const uint8_t init_random[32],
+                               uint8_t req_out[35],
+                               uint8_t *rsp, size_t cap, size_t *rsp_len)
+{
+    uint8_t req[35];
+    memcpy(req, init_random, 32);
+    req[32] = 0;
+    req[33] = source;
+    req[34] = has_params;
+    if (req_out) memcpy(req_out, req, 35);
+    if (!client_send_plain(h, GB_OP_PBKDF_PARAM_REQ, req, sizeof(req))) return false;
+    return client_pop_plain(h, rsp, cap, rsp_len);
+}
+
+static uint8_t harness_complete_pake(harness *h, const uint8_t req_data[35],
+                                     const uint8_t *rsp_payload,
+                                     size_t rsp_payload_len,
+                                     const char *passcode,
+                                     const uint8_t *salt, size_t salt_len,
+                                     uint32_t iterations,
+                                     bool corrupt_confirm, pake_result *out)
+{
+    gb_spake2_verifier verifier;
+    memset(&verifier, 0, sizeof(verifier));
+    if (!gb_spake2_derive_verifier((const uint8_t *)passcode, strlen(passcode),
+                                   salt, salt_len, iterations, &verifier)) {
+        return 0xFE;
+    }
+    if (rsp_payload_len < 1) return 0xFD;
+    uint8_t context[32];
+    gb_spake2_context(req_data, 35, rsp_payload + 1, rsp_payload_len - 1, context);
+    uint8_t x[32];
+    memset(x, 0, sizeof(x));
+    x[31] = 0x33;
+    uint8_t pA_comp[33];
+    uint8_t pA_uncomp[65];
+    if (!gb_spake2_prover_round1(verifier.w0, verifier.w1, x, pA_comp, pA_uncomp))
+        return 0xFE;
+    if (!client_send_plain(h, GB_OP_PAKE1, pA_comp, sizeof(pA_comp))) return 0xFB;
+    uint8_t buf[512];
+    size_t len = 0;
+    if (!client_pop_plain(h, buf, sizeof(buf), &len)) return 0xFB;
+    if (len < 2 || buf[0] != GB_OP_PAKE2) return 0xFA;
+    if (buf[1] != GB_ASSOC_SUCCESS) return buf[1];
+    if (len != 1 + 1 + 33 + 32) return 0xF9;
+    const uint8_t *pB_comp = buf + 2;
+    const uint8_t *cB = buf + 35;
+    uint8_t cA[32];
+    uint8_t kae[32];
+    if (!gb_spake2_prover_round2(verifier.w0, verifier.w1, x, pA_uncomp,
+                                 pB_comp, 33, cB, context, cA, kae)) {
+        return 0xFE;
+    }
+    if (corrupt_confirm) cA[0] ^= 0xFF;
+    if (!client_send_plain(h, GB_OP_PAKE3, cA, sizeof(cA))) return 0xFB;
+    if (!client_pop_plain(h, buf, sizeof(buf), &len)) return 0xFB;
+    if (len < 2 || buf[0] != GB_OP_PAKE_RESULT) return 0xF8;
+    uint8_t status = buf[1];
+    if (status == GB_ASSOC_SUCCESS && out) {
+        memset(out, 0, sizeof(*out));
+        memcpy(out->kae, kae, 32);
+        gb_spake2_key_material(kae + 16, out->i2r, out->r2i, out->challenge);
+    }
+    return status;
+}
+
+/* ------------------------------------------------------------------ */
+/* Session helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+static bool prepare_session_req(const uint8_t ltk[16], uint8_t c_priv[32],
+                                uint8_t c_pub[33], uint8_t c_hmac[16])
+{
+    memset(c_priv, 0, 32);
+    c_priv[31] = 0x11;
+    gb_p256_point point;
+    memset(&point, 0, sizeof(point));
+    if (!gb_p256_public_key(c_priv, &point)) return false;
+    if (!gb_p256_encode_compressed(&point, c_pub)) return false;
+    uint8_t auth_key[32];
+    static const uint8_t auth_info[] = "auth_psk";
+    gb_hkdf_sha256(ltk, 16, NULL, 0, auth_info, sizeof(auth_info) - 1, auth_key, 32);
+    uint8_t mac[32];
+    gb_hmac_sha256(auth_key, 32, c_pub, 33, mac);
+    memcpy(c_hmac, mac + 16, 16);
+    return true;
+}
+
+static void build_session_req(const uint8_t ltk_id[4], const uint8_t c_pub[33],
+                              const uint8_t c_hmac[16], uint8_t out[54])
+{
+    out[0] = 0x00;
+    memcpy(out + 1, ltk_id, 4);
+    memcpy(out + 5, c_pub, 33);
+    memcpy(out + 38, c_hmac, 16);
+}
+
+static bool establish_session(harness *h, const uint8_t ltk[16],
+                              const uint8_t ltk_id[4], uint16_t c_sid,
+                              uint32_t utc)
+{
+    uint8_t c_priv[32];
+    uint8_t c_pub[33];
+    uint8_t c_hmac[16];
+    if (!prepare_session_req(ltk, c_priv, c_pub, c_hmac)) return false;
+    uint8_t req[54];
+    build_session_req(ltk_id, c_pub, c_hmac, req);
+    if (!client_send_plain(h, GB_OP_SESSION_REQ, req, sizeof(req))) return false;
+    uint8_t buf[512];
+    size_t len = 0;
+    if (!client_pop_plain(h, buf, sizeof(buf), &len)) return false;
+    if (len != 1 + 1 + 33 + 26) return false;
+    if (buf[0] != GB_OP_SESSION_RSP || buf[1] != 0) return false;
+    const uint8_t *d_pub = buf + 2;
+    const uint8_t *d_finished = buf + 35;
+    gb_p256_point d_point;
+    memset(&d_point, 0, sizeof(d_point));
+    if (!gb_p256_decode_point(d_pub, 33, &d_point)) return false;
+    uint8_t secret[32];
+    if (!gb_p256_ecdh(c_priv, &d_point, secret)) return false;
+    uint8_t km[32];
+    static const uint8_t session_info[] = "session";
+    gb_hkdf_sha256(secret, 32, ltk, 16, session_info, sizeof(session_info) - 1,
+                   km, sizeof(km));
+    uint8_t tk[16];
+    uint8_t sk[16];
+    memcpy(tk, km, 16);
+    memcpy(sk, km + 16, 16);
+    static const uint8_t nonce_d[12] = { 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t d_plain[18];
+    size_t d_plain_len = 0;
+    if (!gb_aes_ccm_open(tk, nonce_d, 12, NULL, 0, d_finished, 26, 8,
+                         d_plain, &d_plain_len)) {
+        return false;
+    }
+    if (d_plain_len != 18) return false;
+    if (memcmp(d_plain, c_hmac, 16) != 0) return false;
+    uint16_t d_sid = read_u16_le(d_plain + 16);
+    uint8_t finish_plain[22];
+    memcpy(finish_plain, c_hmac, 16);
+    finish_plain[16] = (uint8_t)(c_sid & 0xFFu);
+    finish_plain[17] = (uint8_t)((c_sid >> 8) & 0xFFu);
+    finish_plain[18] = (uint8_t)(utc & 0xFFu);
+    finish_plain[19] = (uint8_t)((utc >> 8) & 0xFFu);
+    finish_plain[20] = (uint8_t)((utc >> 16) & 0xFFu);
+    finish_plain[21] = (uint8_t)((utc >> 24) & 0xFFu);
+    static const uint8_t nonce_c[12] = { 0x43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t finish_sealed[30];
+    size_t finish_len = 0;
+    if (!gb_aes_ccm_seal(tk, nonce_c, 12, NULL, 0, finish_plain, sizeof(finish_plain),
+                         8, finish_sealed, &finish_len)) {
+        return false;
+    }
+    if (finish_len != 30) return false;
+    if (!client_send_plain(h, GB_OP_SESSION_FINISH, finish_sealed, finish_len))
+        return false;
+    gb_session_cipher_init(&h->cipher, sk, c_sid, d_sid, 0);
+    h->has_cipher = true;
+    h->tx_msg_id = 1;
+    h->last_rx_msg_id = 0;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Action handlers                                                     */
+/* ------------------------------------------------------------------ */
+
+typedef struct action_state {
+    gb_server *server;
+    int toggle_calls;
+    int set_brightness_calls;
+    uint64_t last_input;
+    bool fail_toggle;
+} action_state;
+
+static uint16_t handle_toggle(void *user, uint8_t service_iid, uint8_t action_iid,
+                              const gb_value *const *inputs, size_t input_count,
+                              gb_value **outputs, size_t output_count)
+{
+    (void)service_iid;
+    (void)action_iid;
+    (void)inputs;
+    (void)input_count;
+    (void)outputs;
+    (void)output_count;
+    action_state *state = (action_state *)user;
+    state->toggle_calls++;
+    if (state->fail_toggle) return GB_FEEDBACK_RUNNING_CANNOT_EXECUTE;
+    const gb_value *current = gb_model_property_value_const(
+        gb_server_model_const(state->server), 2, 1);
+    bool value = current && current->type == GB_VALUE_BOOL ? current->as.b : false;
+    if (!server_set_bool(state->server, 2, 1, !value)) return GB_FEEDBACK_FORMAT_ERROR;
+    return GB_FEEDBACK_SUCCESS;
+}
+
+static uint16_t handle_set_brightness(void *user, uint8_t service_iid,
+                                      uint8_t action_iid,
+                                      const gb_value *const *inputs,
+                                      size_t input_count,
+                                      gb_value **outputs, size_t output_count)
+{
+    (void)service_iid;
+    (void)action_iid;
+    action_state *state = (action_state *)user;
+    state->set_brightness_calls++;
+    if (input_count != 1 || !inputs || !inputs[0]) return GB_FEEDBACK_FORMAT_ERROR;
+    uint64_t value = 0;
+    if (!gb_value_as_u64(inputs[0], &value)) return GB_FEEDBACK_FORMAT_ERROR;
+    state->last_input = value;
+    if (!server_set_unsigned(state->server, 2, 2, value))
+        return GB_FEEDBACK_VALUE_OUT_OF_RANGE;
+    if (output_count >= 1 && outputs)
+        outputs[0] = gb_value_new_unsigned(value + 2);
+    return GB_FEEDBACK_SUCCESS;
+}
+
+/* ------------------------------------------------------------------ */
+/* Full stack integration test                                         */
+/* ------------------------------------------------------------------ */
+
+#ifdef GB_TEST_CREDENTIALS_JSON
+static bool load_credentials_file(gb_credentials *credentials)
+{
+    FILE *file = fopen(GB_TEST_CREDENTIALS_JSON, "rb");
+    if (!file) return false;
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return false;
+    }
+    long size = ftell(file);
+    if (size <= 0) {
+        fclose(file);
+        return false;
+    }
+    rewind(file);
+    char *json = (char *)malloc((size_t)size + 1);
+    if (!json) {
+        fclose(file);
+        return false;
+    }
+    size_t read = fread(json, 1, (size_t)size, file);
+    fclose(file);
+    if (read != (size_t)size) {
+        free(json);
+        return false;
+    }
+    json[size] = '\0';
+    bool ok = gb_credentials_from_json_text(json, credentials);
+    free(json);
+    return ok;
+}
+#endif
+
+static void test_full_flow(void)
+{
+    gb_credentials credentials;
+    memset(&credentials, 0, sizeof(credentials));
+    bool have_credentials = false;
+#ifdef GB_TEST_CREDENTIALS_JSON
+    have_credentials = load_credentials_file(&credentials);
+    CHECK(have_credentials);
+#endif
+
+    gb_server_config config;
+    make_test_config(&config);
+    if (have_credentials) config.credentials = &credentials;
+
+    gb_reliable_config transport_config;
+    gb_reliable_config_default(&transport_config);
+    /* Large enough for the attestation response, but smaller than the
+     * encoded model so LocalModel responses are segmented. */
+    transport_config.max_rx_buf = 960;
+
+    harness h;
+    CHECK(harness_init(&h, &test_model, &config, &transport_config));
+    CHECK(h.server != NULL);
+
+    /* Initial model state. */
+    CHECK(server_set_bool(h.server, 2, 1, true));
+    CHECK(server_set_unsigned(h.server, 2, 2, 42));
+    CHECK(server_set_string(h.server, 2, 4, "lamp"));
+    CHECK(server_set_unsigned(h.server, 3, 1, 3));
+
+    action_state actions;
+    memset(&actions, 0, sizeof(actions));
+    actions.server = h.server;
+    CHECK(gb_server_set_action_handler(h.server, 2, 1, handle_toggle, &actions));
+    CHECK(gb_server_set_action_handler(h.server, 2, 2, handle_set_brightness, &actions));
+
+    CHECK(harness_sync(&h));
+
+    uint8_t buf[TEST_BUF_SIZE];
+    size_t len = 0;
+
+    /* Plain unsupported opcode. */
+    CHECK(client_send_plain(&h, 0x77u, NULL, 0));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_UNSUPPORTED);
+    CHECK_INT_EQ(buf[1], 0x77u);
+
+    /* Plain product info. */
+    CHECK(client_send_plain(&h, GB_OP_PRODUCT_INFO_REQ, NULL, 0));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    gb_buf expected_product;
+    gb_buf_init(&expected_product);
+    CHECK(append_config(&config, &expected_product));
+    CHECK_INT_EQ(len, 1 + expected_product.len);
+    CHECK_INT_EQ(buf[0], GB_OP_PRODUCT_INFO_RSP);
+    if (len == 1 + expected_product.len) {
+        CHECK_BYTES_EQ(buf + 1, expected_product.data, expected_product.len);
+    }
+    gb_buf_free(&expected_product);
+
+    /* Plain local model, multi-segment transfer. */
+    CHECK(client_send_plain(&h, GB_OP_LOCAL_MODEL_REQ, (const uint8_t *)"\0\0\0\0", 4));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_LOCAL_MODEL_RSP);
+    CHECK_INT_EQ(buf[1], GB_INFO_MISSING_PARAM);
+
+    const gb_server_config *server_config = gb_server_get_config(h.server);
+    CHECK(server_config != NULL);
+    gb_buf encoded_model;
+    gb_buf_init(&encoded_model);
+    CHECK(gb_model_encode_cbor(&test_model, server_config->model_id,
+                               server_config->model_id_len, &encoded_model));
+    CHECK(encoded_model.len > 0 && encoded_model.len <= 8192);
+
+    uint8_t model_req[8];
+    model_req[0] = 7;
+    model_req[1] = 0;
+    model_req[2] = 0;
+    model_req[3] = 0;
+    model_req[4] = 0;
+    model_req[5] = 0;
+    model_req[6] = 0;
+    model_req[7] = 0;
+    CHECK(client_send_plain(&h, GB_OP_LOCAL_MODEL_REQ, model_req, sizeof(model_req)));
+
+    uint8_t collected[8192];
+    size_t collected_len = 0;
+    size_t segment_count = 0;
+    while (collected_len < encoded_model.len && segment_count < 128) {
+        CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+        if (len < 3) break;
+        CHECK_INT_EQ(buf[0], GB_OP_LOCAL_MODEL_RSP);
+        const uint8_t *body = buf + 1;
+        size_t body_len = len - 1;
+        CHECK_INT_EQ(body[0], GB_INFO_SUCCESS);
+        size_t field_off = segment_count == 0 ? 34 : 1;
+        if (body_len < field_off + 14) {
+            CHECK(false);
+            break;
+        }
+        if (segment_count == 0) {
+            CHECK_INT_EQ(body[1], server_config->model_storage_type);
+            uint8_t digest[32];
+            gb_sha256(encoded_model.data, encoded_model.len, digest);
+            CHECK_BYTES_EQ(body + 2, digest, 32);
+        }
+        uint32_t job_id = read_u32_le(body + field_off);
+        uint32_t total = read_u32_le(body + field_off + 4);
+        uint32_t offset = read_u32_le(body + field_off + 8);
+        uint16_t seg_len = read_u16_le(body + field_off + 12);
+        size_t data_off = field_off + 14;
+        CHECK_INT_EQ(job_id, 7);
+        CHECK_INT_EQ(total, encoded_model.len);
+        CHECK_INT_EQ(offset, collected_len);
+        CHECK_INT_EQ(seg_len, body_len - data_off);
+        if (body_len < data_off || seg_len > body_len - data_off ||
+            collected_len + seg_len > sizeof(collected)) {
+            CHECK(false);
+            break;
+        }
+        memcpy(collected + collected_len, body + data_off, seg_len);
+        collected_len += seg_len;
+        segment_count++;
+    }
+    CHECK_INT_EQ(collected_len, encoded_model.len);
+    if (collected_len == encoded_model.len && encoded_model.len <= sizeof(collected)) {
+        CHECK_BYTES_EQ(collected, encoded_model.data, encoded_model.len);
+    }
+    CHECK(segment_count >= 2);
+
+    /* Offset errors. */
+    uint32_t model_total = (uint32_t)encoded_model.len;
+    model_req[4] = (uint8_t)(model_total & 0xFFu);
+    model_req[5] = (uint8_t)((model_total >> 8) & 0xFFu);
+    model_req[6] = (uint8_t)((model_total >> 16) & 0xFFu);
+    model_req[7] = (uint8_t)((model_total >> 24) & 0xFFu);
+    CHECK(client_send_plain(&h, GB_OP_LOCAL_MODEL_REQ, model_req, sizeof(model_req)));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_LOCAL_MODEL_RSP);
+    CHECK_INT_EQ(buf[1], GB_INFO_PROFILE_OFFSET_ERROR);
+
+    gb_buf_free(&encoded_model);
+
+    /* Unsupported passcode source. */
+    uint8_t init_random[32];
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0x40 + i);
+    CHECK(harness_send_pbkdf(&h, 0x05u, 0, init_random, NULL, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_PARAM_INVALID);
+
+    /* Valid static-passcode PBKDF -> PAKE -> optional attestation. */
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0x50 + i);
+    uint8_t req_data[35];
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, req_data, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    CHECK_INT_EQ(len, 1 + 1 + 32 + 32 + 4 + 1 + 16);
+    CHECK_BYTES_EQ(buf + 2, init_random, 32);
+    uint32_t iterations = read_u32_le(buf + 66);
+    uint8_t salt_len = buf[70];
+    CHECK_INT_EQ(iterations, config.pake_iterations);
+    CHECK_INT_EQ(salt_len, config.pake_salt_len);
+    if (len == 87 && salt_len == config.pake_salt_len) {
+        CHECK_BYTES_EQ(buf + 71, config.pake_salt, salt_len);
+    }
+
+    pake_result pake;
+    memset(&pake, 0, sizeof(pake));
+    uint8_t pake_status = harness_complete_pake(&h, req_data, buf, len,
+                                                config.static_passcode,
+                                                config.pake_salt, salt_len,
+                                                iterations, false, &pake);
+    CHECK_INT_EQ(pake_status, GB_ASSOC_SUCCESS);
+
+    if (have_credentials) {
+        uint8_t nonce[16];
+        for (size_t i = 0; i < sizeof(nonce); i++) nonce[i] = (uint8_t)(0x60 + i);
+        uint8_t attest_plain[17];
+        memcpy(attest_plain, nonce, 16);
+        attest_plain[16] = 0x01; /* request certificate chain */
+        static const uint8_t nonce_req[12] = { 0x41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        uint8_t attest_sealed[25];
+        size_t attest_sealed_len = 0;
+        CHECK(gb_aes_ccm_seal(pake.i2r, nonce_req, 12, NULL, 0, attest_plain,
+                              sizeof(attest_plain), 8, attest_sealed,
+                              &attest_sealed_len));
+        CHECK_INT_EQ(attest_sealed_len, 25);
+        CHECK(client_send_plain(&h, GB_OP_ATTEST_REQ, attest_sealed, attest_sealed_len));
+        CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+        CHECK_INT_EQ(buf[0], GB_OP_ATTEST_RSP);
+        CHECK(len >= 2);
+        CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+        size_t saved_len = len;
+        uint8_t saved_response[4096];
+        CHECK(saved_len <= sizeof(saved_response));
+        if (saved_len <= sizeof(saved_response))
+            memcpy(saved_response, buf, saved_len);
+
+        static const uint8_t nonce_resp[12] = { 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        uint8_t attest_out[4096];
+        size_t attest_out_len = 0;
+        CHECK(len >= 2);
+        bool opened = len >= 2 &&
+                      gb_aes_ccm_open(pake.r2i, nonce_resp, 12, NULL, 0,
+                                      buf + 2, len - 2, 8, attest_out,
+                                      &attest_out_len);
+        CHECK(opened);
+        if (opened) {
+            CHECK_INT_EQ(attest_out_len, 64 + 2 + credentials.cert_chain_len);
+            if (attest_out_len >= 66) {
+                uint16_t chain_len = read_u16_be(attest_out + 64);
+                CHECK_INT_EQ(chain_len, credentials.cert_chain_len);
+                if (chain_len == credentials.cert_chain_len &&
+                    attest_out_len >= (size_t)66 + chain_len) {
+                    CHECK_BYTES_EQ(attest_out + 66, credentials.cert_chain_der, chain_len);
+                }
+            }
+            bool any_signature = false;
+            for (size_t i = 0; i < 64 && i < attest_out_len; i++)
+                if (attest_out[i] != 0) any_signature = true;
+            CHECK(any_signature);
+        }
+
+        /* Replay of the identical AttestReq returns the cached response. */
+        CHECK(client_send_plain(&h, GB_OP_ATTEST_REQ, attest_sealed, attest_sealed_len));
+        CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+        CHECK_INT_EQ(len, saved_len);
+        if (len == saved_len && saved_len <= sizeof(saved_response)) {
+            CHECK_BYTES_EQ(buf, saved_response, saved_len);
+        }
+    }
+
+    /* Provisioning (TLV8 sealed with sk = HKDF("provision")[16..31]). */
+    uint8_t provision_km[32];
+    static const uint8_t provision_info[] = "provision";
+    gb_hkdf_sha256(pake.kae + 16, 16, pake.kae, 32,
+                   provision_info, sizeof(provision_info) - 1,
+                   provision_km, sizeof(provision_km));
+    uint8_t ltk[16];
+    uint8_t sk[16];
+    memcpy(ltk, provision_km, 16);
+    memcpy(sk, provision_km + 16, 16);
+
+    uint8_t unit_id[11];
+    for (size_t i = 0; i < sizeof(unit_id); i++) unit_id[i] = (uint8_t)(0xA1 + i);
+    const char *unit_name_text = "LivingRoomLamp";
+    uint8_t unit_name16[16];
+    memset(unit_name16, 0, sizeof(unit_name16));
+    memcpy(unit_name16, unit_name_text, strlen(unit_name_text));
+
+    uint8_t utc_bytes[4];
+    uint32_t utc_value = TEST_UTC_PROVISION;
+    utc_bytes[0] = (uint8_t)(utc_value & 0xFFu);
+    utc_bytes[1] = (uint8_t)((utc_value >> 8) & 0xFFu);
+    utc_bytes[2] = (uint8_t)((utc_value >> 16) & 0xFFu);
+    utc_bytes[3] = (uint8_t)((utc_value >> 24) & 0xFFu);
+
+    gb_tlv_list provision_tlvs;
+    gb_tlv_list_init(&provision_tlvs);
+    bool tlv_ok = gb_tlv_list_add(&provision_tlvs, 0x00, config.did, 11) &&
+                  gb_tlv_list_add(&provision_tlvs, 0x01, utc_bytes, 4) &&
+                  gb_tlv_list_add(&provision_tlvs, 0x02, unit_id, 11) &&
+                  gb_tlv_list_add(&provision_tlvs, 0x03, unit_name16,
+                                  strlen(unit_name_text));
+    CHECK(tlv_ok);
+    gb_buf provision_plain;
+    gb_buf_init(&provision_plain);
+    CHECK(gb_tlv8_encode(&provision_tlvs, &provision_plain));
+    gb_tlv_list_free(&provision_tlvs);
+
+    static const uint8_t nonce_prov[12] = { 0x43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t provision_sealed[512];
+    size_t provision_sealed_len = 0;
+    CHECK(gb_aes_ccm_seal(sk, nonce_prov, 12, NULL, 0, provision_plain.data,
+                          provision_plain.len, 8, provision_sealed,
+                          &provision_sealed_len));
+    CHECK_INT_EQ(provision_sealed_len, provision_plain.len + 8);
+    gb_buf_free(&provision_plain);
+
+    CHECK(client_send_plain(&h, GB_OP_PROVISION_CONFIG, provision_sealed,
+                            provision_sealed_len));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(buf[0], GB_OP_PROVISION_RESULT);
+    CHECK(len >= 2);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    CHECK_INT_EQ(len, 1 + 1 + 12);
+    uint8_t provision_rsp[64];
+    size_t provision_rsp_len = len;
+    CHECK(provision_rsp_len <= sizeof(provision_rsp));
+    if (provision_rsp_len <= sizeof(provision_rsp))
+        memcpy(provision_rsp, buf, provision_rsp_len);
+
+    uint8_t ltk_digest[32];
+    gb_sha256(ltk, sizeof(ltk), ltk_digest);
+    uint8_t ltk_id[4];
+    memcpy(ltk_id, ltk_digest, 4);
+
+    if (len == 14) {
+        static const uint8_t nonce_result[12] = { 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        uint8_t result_plain[4];
+        size_t result_len = 0;
+        CHECK(gb_aes_ccm_open(sk, nonce_result, 12, NULL, 0, buf + 2, 12, 8,
+                              result_plain, &result_len));
+        CHECK_INT_EQ(result_len, 4);
+        if (result_len == 4) CHECK_BYTES_EQ(result_plain, ltk_id, 4);
+    }
+
+    /* Cached ProvisionResult is replayed for an identical request. */
+    CHECK(client_send_plain(&h, GB_OP_PROVISION_CONFIG, provision_sealed,
+                            provision_sealed_len));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, provision_rsp_len);
+    if (len == provision_rsp_len && len <= sizeof(provision_rsp)) {
+        CHECK_BYTES_EQ(buf, provision_rsp, len);
+    }
+
+    CHECK_INT_EQ(gb_server_acl_count(h.server), 1);
+    const gb_acl_record *record = gb_server_acl_at(h.server, 0);
+    CHECK(record != NULL);
+    if (record) {
+        static const uint8_t special_ctr[8] = { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        CHECK_BYTES_EQ(record->ltk_id, ltk_id, 4);
+        CHECK_BYTES_EQ(record->cfg_ltk_id, ltk_id, 4);
+        CHECK_BYTES_EQ(record->ltk, ltk, 16);
+        CHECK_INT_EQ(record->permission, GB_ACL_PERMISSION_ALL);
+        CHECK_BYTES_EQ(record->ctr_id, special_ctr, 8);
+        CHECK_BYTES_EQ(record->unit_id, unit_id, 11);
+        CHECK_BYTES_EQ(record->unit_name, unit_name16, 16);
+    }
+
+    gb_server_snapshot snapshot;
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK(!snapshot.window_open);
+    CHECK_INT_EQ(snapshot.acl_count, 1);
+    CHECK(snapshot.time_synced);
+    CHECK(snapshot.current_utc >= TEST_UTC_PROVISION);
+
+    /* Window is closed after provisioning. */
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0x70 + i);
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, NULL, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_WINDOW_CLOSED);
+
+    /* SessionReq negative cases. */
+    uint8_t c_priv[32];
+    uint8_t c_pub[33];
+    uint8_t c_hmac[16];
+    CHECK(prepare_session_req(ltk, c_priv, c_pub, c_hmac));
+    uint8_t session_req[54];
+    uint8_t bad_ltk_id[4];
+    memcpy(bad_ltk_id, ltk_id, 4);
+    bad_ltk_id[0] ^= 0xFFu;
+    build_session_req(bad_ltk_id, c_pub, c_hmac, session_req);
+    CHECK(client_send_plain(&h, GB_OP_SESSION_REQ, session_req, sizeof(session_req)));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_SESSION_RSP);
+    CHECK_INT_EQ(buf[1], GB_SESSION_ERR_LTK_NOT_FOUND);
+
+    build_session_req(ltk_id, c_pub, c_hmac, session_req);
+    session_req[53] ^= 0x01u;
+    CHECK(client_send_plain(&h, GB_OP_SESSION_REQ, session_req, sizeof(session_req)));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_SESSION_RSP);
+    CHECK_INT_EQ(buf[1], GB_SESSION_ERR_AUTH_FAILED);
+
+    CHECK(establish_session(&h, ltk, ltk_id, 0x1234u, TEST_UTC_SESSION));
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 1);
+    CHECK(snapshot.time_synced);
+    CHECK(snapshot.current_utc >= TEST_UTC_SESSION);
+
+    /* Encrypted ProductInfo. */
+    CHECK(client_session_send(&h, GB_OP_PRODUCT_INFO_REQ, NULL, 0));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    gb_buf expected_encrypted_product;
+    gb_buf_init(&expected_encrypted_product);
+    CHECK(append_config(&config, &expected_encrypted_product));
+    CHECK_INT_EQ(len, 1 + expected_encrypted_product.len);
+    CHECK_INT_EQ(buf[0], GB_OP_PRODUCT_INFO_RSP);
+    if (len == 1 + expected_encrypted_product.len) {
+        CHECK_BYTES_EQ(buf + 1, expected_encrypted_product.data,
+                       expected_encrypted_product.len);
+    }
+    gb_buf_free(&expected_encrypted_product);
+
+    /* Encrypted unsupported opcode. */
+    CHECK(client_session_send(&h, 0x77u, NULL, 0));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_UNSUPPORTED);
+    CHECK_INT_EQ(buf[1], 0x77u);
+
+    /* PropertyRead: single property. */
+    uint8_t read_single[3] = { 0x01u, 0x02u, 0x02u };
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_READ_REQ, read_single,
+                              sizeof(read_single)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x59, 0x01, 0x00, 0x02, 0x02, 0x01, 42 };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    /* PropertyRead: all properties, including a write-only failure. */
+    uint8_t read_all[3] = { 0x02u, 0x00u, 0x00u };
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_READ_REQ, read_all, sizeof(read_all)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK(len >= 3);
+    if (len >= 3) {
+        CHECK_INT_EQ(buf[0], GB_OP_PROPERTY_READ_RSP);
+        CHECK_INT_EQ(buf[1], 0x02u);
+        CHECK_INT_EQ(buf[2], GB_RET_PARTIAL_SUCCESS);
+        size_t off = 3;
+        int entry_count = 0;
+        uint16_t tags[6];
+        size_t lengths[6];
+        const uint8_t *values[6];
+        while (off + 2 <= len) {
+            uint16_t tag = (uint16_t)(((uint16_t)buf[off] << 8) | buf[off + 1]);
+            off += 2;
+            size_t value_len = 0;
+            const uint8_t *value = NULL;
+            if (off < len && buf[off] == 0x00) {
+                /* Failure entry: tag, 0x00 length marker, feedback LE16. */
+                if (off + 3 > len) break;
+                value = buf + off + 1;
+                value_len = 2;
+                off += 3;
+            } else {
+                uint16_t decoded_len = 0;
+                size_t before = off;
+                if (!gb_var_length_decode(buf, len, &off, &decoded_len)) break;
+                (void)before;
+                value = buf + off;
+                value_len = decoded_len;
+                off += decoded_len;
+            }
+            if (entry_count < 6) {
+                tags[entry_count] = tag;
+                lengths[entry_count] = value_len;
+                values[entry_count] = value;
+            }
+            entry_count++;
+        }
+        CHECK_INT_EQ(off, len);
+        CHECK_INT_EQ(entry_count, 6);
+        if (entry_count == 6) {
+            CHECK_INT_EQ(tags[0], 0x0201);
+            CHECK_INT_EQ(lengths[0], 1);
+            if (lengths[0] == 1) CHECK_INT_EQ(values[0][0], 1);
+            CHECK_INT_EQ(tags[1], 0x0202);
+            CHECK_INT_EQ(lengths[1], 1);
+            if (lengths[1] == 1) CHECK_INT_EQ(values[1][0], 42);
+            CHECK_INT_EQ(tags[2], 0x0203);
+            CHECK_INT_EQ(lengths[2], 1);
+            if (lengths[2] == 1) CHECK_INT_EQ(values[2][0], 0);
+            CHECK_INT_EQ(tags[3], 0x0204);
+            CHECK_INT_EQ(lengths[3], 4);
+            if (lengths[3] == 4) CHECK_BYTES_EQ(values[3], "lamp", 4);
+            CHECK_INT_EQ(tags[4], 0x0205);
+            CHECK_INT_EQ(lengths[4], 2);
+            if (lengths[4] == 2) {
+                CHECK_INT_EQ(read_u16_le(values[4]),
+                             GB_FEEDBACK_PROPERTY_NOT_READABLE);
+            }
+            CHECK_INT_EQ(tags[5], 0x0301);
+            CHECK_INT_EQ(lengths[5], 2);
+            if (lengths[5] == 2) {
+                CHECK_BYTES_EQ(values[5], (const uint8_t *)"\x03\x00", 2);
+            }
+        }
+    }
+
+    /* PropertyRead: unknown property. */
+    uint8_t read_unknown[3] = { 0x03u, 0x02u, 0x99u };
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_READ_REQ, read_unknown,
+                              sizeof(read_unknown)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x59, 0x03, 0x01, 0x02, 0x99, 0x00, 0x03, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    /* PropertyWrite: partial success with auto reports. */
+    gb_buf write_entries;
+    gb_buf_init(&write_entries);
+    uint8_t val_one = 1;
+    uint8_t val_sixty = 60;
+    uint8_t val_zero = 0;
+    bool ok = append_business_tlv(&write_entries, 0x0201, &val_one, 1) &&
+              append_business_tlv(&write_entries, 0x0202, &val_sixty, 1) &&
+              append_business_tlv(&write_entries, 0x0203, &val_one, 1) &&
+              append_business_tlv(&write_entries, 0x0299, &val_zero, 1);
+    CHECK(ok);
+    gb_buf write_data;
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append_byte(&write_data, 0x10u));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5B, 0x10, GB_RET_PARTIAL_SUCCESS,
+            0x02, 0x03, 0x00, 0x05, 0x00,
+            0x02, 0x99, 0x00, 0x03, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x60, 0x02, 0x01, 0x01, 0x01 };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x60, 0x02, 0x02, 0x01, 60 };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    bool model_ok = false;
+    CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &model_ok), 60);
+    CHECK(model_ok);
+
+    /* PropertyWrite: out of range. */
+    gb_buf_init(&write_entries);
+    uint8_t val_150 = 150;
+    CHECK(append_business_tlv(&write_entries, 0x0202, &val_150, 1));
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append_byte(&write_data, 0x11u));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5B, 0x11, GB_RET_FAILURE,
+            0x02, 0x02, 0x00, 0x0A, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(h.incoming.count, 0);
+
+    /* PropertyWrite: wrong wire format. */
+    gb_buf_init(&write_entries);
+    uint8_t two_bytes[2] = { 1, 2 };
+    CHECK(append_business_tlv(&write_entries, 0x0202, two_bytes, 2));
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append_byte(&write_data, 0x12u));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5B, 0x12, GB_RET_FAILURE,
+            0x02, 0x02, 0x00, 0x02, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    /* PropertyWrite: write-only property and string property succeed. */
+    gb_buf_init(&write_entries);
+    uint8_t val_seven = 7;
+    CHECK(append_business_tlv(&write_entries, 0x0205, &val_seven, 1));
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append_byte(&write_data, 0x13u));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x5B, 0x13, GB_RET_SUCCESS };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(model_unsigned(h.server, 2, 5, &model_ok), 7);
+    CHECK(model_ok);
+
+    gb_buf_init(&write_entries);
+    CHECK(append_business_tlv(&write_entries, 0x0204, (const uint8_t *)"desk", 4));
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append_byte(&write_data, 0x14u));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x5B, 0x14, GB_RET_SUCCESS };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(h.incoming.count, 0);
+
+    /* TimedPropertyWrite: future valid time succeeds. */
+    gb_buf_init(&write_entries);
+    uint8_t val_seventy = 70;
+    CHECK(append_business_tlv(&write_entries, 0x0202, &val_seventy, 1));
+    uint8_t timed_data[1 + 4];
+    timed_data[0] = 0x20u;
+    uint32_t future_time = TEST_FUTURE_TIME;
+    timed_data[1] = (uint8_t)(future_time & 0xFFu);
+    timed_data[2] = (uint8_t)((future_time >> 8) & 0xFFu);
+    timed_data[3] = (uint8_t)((future_time >> 16) & 0xFFu);
+    timed_data[4] = (uint8_t)((future_time >> 24) & 0xFFu);
+    gb_buf_init(&write_data);
+    CHECK(gb_buf_append(&write_data, timed_data, sizeof(timed_data)));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_TIMED_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x5B, 0x20, GB_RET_SUCCESS };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x60, 0x02, 0x02, 0x01, 70 };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &model_ok), 70);
+
+    /* TimedPropertyWrite: expired valid time. */
+    gb_buf_init(&write_entries);
+    uint8_t val_eighty = 80;
+    CHECK(append_business_tlv(&write_entries, 0x0202, &val_eighty, 1));
+    gb_buf_init(&write_data);
+    uint8_t expired_data[5] = { 0x21u, 0xE8u, 0x03u, 0x00u, 0x00u };
+    CHECK(gb_buf_append(&write_data, expired_data, sizeof(expired_data)));
+    CHECK(gb_buf_append(&write_data, write_entries.data, write_entries.len));
+    gb_buf_free(&write_entries);
+    CHECK(client_session_send(&h, GB_OP_TIMED_PROPERTY_WRITE_REQ, write_data.data,
+                              write_data.len));
+    gb_buf_free(&write_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x5B, 0x21, GB_RET_VALID_TIME_EXPIRED };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(h.incoming.count, 0);
+    CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &model_ok), 70);
+
+    /* Action: toggle with no inputs/outputs. */
+    gb_buf action_data;
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x30u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x30, GB_RET_SUCCESS, 0x02, 0x01, 0x00, 0x00, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(actions.toggle_calls, 1);
+    {
+        const gb_value *v = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        CHECK(v != NULL && v->type == GB_VALUE_BOOL && !v->as.b);
+    }
+
+    /* Timed action: future valid time succeeds and toggles power back on. */
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x31u));
+    CHECK(gb_buf_append_u32_le(&action_data, future_time));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_TIMED_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x31, GB_RET_SUCCESS, 0x02, 0x01, 0x00, 0x00, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(actions.toggle_calls, 2);
+    {
+        const gb_value *v = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        CHECK(v != NULL && v->type == GB_VALUE_BOOL && v->as.b);
+    }
+
+    /* Timed action: expired valid time does not invoke the handler. */
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x32u));
+    CHECK(gb_buf_append_u32_le(&action_data, 1000u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_TIMED_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x5E, 0x32, GB_RET_VALID_TIME_EXPIRED };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(actions.toggle_calls, 2);
+
+    /* Action: set-brightness with one input and one output. */
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x33u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 3));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 40));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x33, GB_RET_SUCCESS, 0x02, 0x02, 0x03, 0x02, 0x01, 42
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(actions.set_brightness_calls, 1);
+    CHECK_INT_EQ(actions.last_input, 40);
+    CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &model_ok), 40);
+
+    /* Action failures: unknown action, missing input, out-of-range input,
+     * handler failure. */
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x34u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 9));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x34, GB_RET_FAILURE, 0x02, 0x09, 0x00, 0x04, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x35u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x35, GB_RET_FAILURE, 0x02, 0x02, 0x00, 0x02, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x36u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 3));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 150));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x36, GB_RET_FAILURE, 0x02, 0x02, 0x00, 0x0A, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    actions.fail_toggle = true;
+    gb_buf_init(&action_data);
+    CHECK(gb_buf_append_byte(&action_data, 0x37u));
+    CHECK(gb_buf_append_byte(&action_data, 2));
+    CHECK(gb_buf_append_byte(&action_data, 1));
+    CHECK(gb_buf_append_byte(&action_data, 0));
+    CHECK(client_session_send(&h, GB_OP_ACTION_INVOKE_REQ, action_data.data,
+                              action_data.len));
+    gb_buf_free(&action_data);
+    actions.fail_toggle = false;
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x5E, 0x37, GB_RET_FAILURE, 0x02, 0x01, 0x00, 0x0D, 0x00
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK_INT_EQ(actions.toggle_calls, 3);
+
+    /* Local property report / event APIs. */
+    CHECK(server_set_unsigned(h.server, 2, 2, 80));
+    {
+        gb_value *v = gb_value_new_unsigned(80);
+        CHECK(v != NULL);
+        bool set_ok = v && gb_server_set_property(h.server, 2, 2, v, true);
+        CHECK(set_ok);
+        gb_value_free(v);
+    }
+    uint64_t now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x60, 0x02, 0x02, 0x01, 80 };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    /* Non-notify property does not emit a report. */
+    CHECK(server_set_unsigned(h.server, 2, 3, 2));
+    {
+        gb_value *v = gb_value_new_unsigned(2);
+        CHECK(v != NULL);
+        bool set_ok = v && gb_server_set_property(h.server, 2, 3, v, true);
+        CHECK(set_ok);
+        gb_value_free(v);
+    }
+    now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK_INT_EQ(h.incoming.count, 0);
+
+    gb_server_report_property(h.server, 2, 1);
+    now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = { 0x60, 0x02, 0x01, 0x01, 0x01 };
+        /* Power was toggled twice by the actions, back to true. */
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    CHECK(gb_server_emit_event(h.server, 2, 1, NULL));
+    now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x61, 0x02, 0x01, 0x03, 0x02, 0x01, 80
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+
+    {
+        gb_value *arg = gb_value_new_unsigned(55);
+        const gb_value *args[1] = { arg };
+        CHECK(gb_server_emit_event(h.server, 2, 1, args));
+        gb_value_free(arg);
+    }
+    now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t expected[] = {
+            0x61, 0x02, 0x01, 0x03, 0x02, 0x01, 55
+        };
+        CHECK_INT_EQ(len, (int)sizeof(expected));
+        if (len == (int)sizeof(expected)) CHECK_BYTES_EQ(buf, expected, sizeof(expected));
+    }
+    CHECK(!gb_server_emit_event(h.server, 2, 9, NULL));
+
+    /* Heartbeat emitted by server tick. */
+    CHECK_INT_EQ(h.to_server.count, 0);
+    CHECK_INT_EQ(h.to_client.count, 0);
+    now = gb_platform_monotonic_ms();
+    gb_server_tick(h.server, now + 6000);
+    CHECK(harness_pump(&h, now + 6000));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 1);
+    if (len == 1) CHECK_INT_EQ(buf[0], GB_OP_HEARTBEAT);
+
+    /* AssocQuery modes 1 and 2. */
+    uint8_t query_mode = 0x01;
+    CHECK(client_session_send(&h, GB_OP_ASSOC_QUERY_REQ, &query_mode, 1));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 6);
+    if (len == 6) {
+        CHECK_INT_EQ(buf[0], GB_OP_ASSOC_QUERY_RSP);
+        CHECK_INT_EQ(buf[1], 1);
+        CHECK_BYTES_EQ(buf + 2, ltk_id, 4);
+    }
+
+    query_mode = 0x02;
+    CHECK(client_session_send(&h, GB_OP_ASSOC_QUERY_REQ, &query_mode, 1));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    {
+        static const uint8_t special_ctr[8] = { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        CHECK_INT_EQ(len, 1 + 1 + 44);
+        if (len == 1 + 1 + 44) {
+            CHECK_INT_EQ(buf[0], GB_OP_ASSOC_QUERY_RSP);
+            CHECK_INT_EQ(buf[1], 1);
+            CHECK_BYTES_EQ(buf + 2, ltk_id, 4);
+            CHECK_BYTES_EQ(buf + 6, ltk_id, 4);
+            CHECK_INT_EQ(buf[10], GB_ACL_PERMISSION_ALL);
+            CHECK_BYTES_EQ(buf + 11, special_ctr, 8);
+            CHECK_BYTES_EQ(buf + 19, unit_id, 11);
+            CHECK_BYTES_EQ(buf + 30, unit_name16, 16);
+        }
+    }
+
+    /* SessionClose drops the session without a response. */
+    uint8_t close_reason = 0x00;
+    CHECK(client_session_send(&h, GB_OP_SESSION_CLOSE, &close_reason, 1));
+    CHECK_INT_EQ(h.incoming.count, 0);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 0);
+
+    /* Re-establish a session and test AssocDelete. */
+    CHECK(establish_session(&h, ltk, ltk_id, 0x2222u, TEST_UTC_SESSION_2));
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 1);
+    CHECK(snapshot.current_utc >= TEST_UTC_SESSION_2);
+
+    uint8_t delete_data[5];
+    delete_data[0] = 1;
+    memcpy(delete_data + 1, bad_ltk_id, 4);
+    CHECK(client_session_send(&h, GB_OP_ASSOC_DELETE_REQ, delete_data,
+                              sizeof(delete_data)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 7);
+    if (len == 7) {
+        CHECK_INT_EQ(buf[0], GB_OP_ASSOC_DELETE_RSP);
+        CHECK_INT_EQ(buf[1], 1);
+        CHECK_BYTES_EQ(buf + 2, bad_ltk_id, 4);
+        CHECK_INT_EQ(buf[6], 1);
+    }
+    CHECK_INT_EQ(gb_server_acl_count(h.server), 1);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 1);
+
+    delete_data[0] = 1;
+    memcpy(delete_data + 1, ltk_id, 4);
+    CHECK(client_session_send(&h, GB_OP_ASSOC_DELETE_REQ, delete_data,
+                              sizeof(delete_data)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 7);
+    if (len == 7) {
+        CHECK_INT_EQ(buf[0], GB_OP_ASSOC_DELETE_RSP);
+        CHECK_INT_EQ(buf[1], 1);
+        CHECK_BYTES_EQ(buf + 2, ltk_id, 4);
+        CHECK_INT_EQ(buf[6], 0);
+    }
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 1 + 11 + 16);
+    if (len == 1 + 11 + 16) {
+        CHECK_INT_EQ(buf[0], GB_OP_ASSOC_DELETE_NOTIFY);
+        CHECK_BYTES_EQ(buf + 1, unit_id, 11);
+        CHECK_BYTES_EQ(buf + 12, unit_name16, 16);
+    }
+
+    /* Last ACL record deleted -> factory reset, window re-opens. */
+    CHECK_INT_EQ(gb_server_acl_count(h.server), 0);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.acl_count, 0);
+    CHECK_INT_EQ(snapshot.session_count, 0);
+    CHECK(snapshot.window_open);
+    CHECK(!snapshot.time_synced);
+    CHECK_INT_EQ(snapshot.failed_attempts, 0);
+    {
+        const gb_value *power = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        CHECK(power != NULL && power->type == GB_VALUE_BOOL && !power->as.b);
+        bool ok_val = false;
+        CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &ok_val), 0);
+        CHECK(ok_val);
+        const gb_value *name = gb_model_property_value_const(gb_server_model_const(h.server), 2, 4);
+        size_t name_len = 99;
+        const char *name_text = name ? gb_value_string(name, &name_len) : NULL;
+        CHECK(name_text != NULL && name_len == 0);
+    }
+
+    harness_free(&h);
+    if (have_credentials) gb_credentials_free(&credentials);
+}
+
+/* ------------------------------------------------------------------ */
+/* Association error paths                                             */
+/* ------------------------------------------------------------------ */
+
+static void test_association_errors(void)
+{
+    gb_server_config config;
+    make_test_config(&config);
+    config.credentials = NULL;
+    config.max_failed_attempts = 2;
+
+    harness h;
+    CHECK(harness_init(&h, &test_model, &config, NULL));
+    CHECK(harness_sync(&h));
+
+    gb_server_snapshot snapshot;
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK(snapshot.window_open);
+    CHECK_INT_EQ(snapshot.max_failed_attempts, 2);
+    CHECK_INT_EQ(snapshot.failed_attempts, 0);
+
+    uint8_t buf[512];
+    size_t len = 0;
+    uint8_t init_random[32];
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0x80 + i);
+
+    /* Malformed PBKDFParamReq length -> paramInvalid. */
+    uint8_t short_req[3] = { 1, 2, 3 };
+    CHECK(client_send_plain(&h, GB_OP_PBKDF_PARAM_REQ, short_req, sizeof(short_req)));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_PARAM_INVALID);
+
+    /* hasParams = 1: response omits salt and iterations. */
+    uint8_t req_data[35];
+    CHECK(harness_send_pbkdf(&h, 0x03u, 1, init_random, req_data,
+                             buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 1 + 1 + 32 + 32);
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    CHECK_BYTES_EQ(buf + 2, init_random, 32);
+
+    /* Invalid compressed point in Pake1 -> Pake2 paramInvalid, no failure count. */
+    uint8_t bad_point[33];
+    memset(bad_point, 0, sizeof(bad_point));
+    bad_point[0] = 0x05;
+    CHECK(client_send_plain(&h, GB_OP_PAKE1, bad_point, sizeof(bad_point)));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PAKE2);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_PARAM_INVALID);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.failed_attempts, 0);
+    CHECK(snapshot.window_open);
+
+    /* Wrong Pake3 confirmation increments failed attempts. */
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0x90 + i);
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, req_data,
+                             buf, sizeof(buf), &len));
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    CHECK_INT_EQ(len, 87);
+    uint8_t pake_status = harness_complete_pake(&h, req_data, buf, len,
+                                                config.static_passcode,
+                                                config.pake_salt, config.pake_salt_len,
+                                                config.pake_iterations, true, NULL);
+    CHECK_INT_EQ(pake_status, GB_ASSOC_PAKE_CONFIRM_FAILED);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.failed_attempts, 1);
+    CHECK(snapshot.window_open);
+
+    /* Valid PAKE, then AttestReq without configured credentials. */
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0xA0 + i);
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, req_data,
+                             buf, sizeof(buf), &len));
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    pake_result pake;
+    memset(&pake, 0, sizeof(pake));
+    pake_status = harness_complete_pake(&h, req_data, buf, len,
+                                        config.static_passcode,
+                                        config.pake_salt, config.pake_salt_len,
+                                        config.pake_iterations, false, &pake);
+    CHECK_INT_EQ(pake_status, GB_ASSOC_SUCCESS);
+
+    uint8_t nonce[16];
+    for (size_t i = 0; i < sizeof(nonce); i++) nonce[i] = (uint8_t)(0x30 + i);
+    uint8_t attest_plain[17];
+    memcpy(attest_plain, nonce, 16);
+    attest_plain[16] = 0x00;
+    static const uint8_t nonce_req[12] = { 0x41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t sealed[25];
+    size_t sealed_len = 0;
+    CHECK(gb_aes_ccm_seal(pake.i2r, nonce_req, 12, NULL, 0, attest_plain,
+                          sizeof(attest_plain), 8, sealed, &sealed_len));
+    CHECK_INT_EQ(sealed_len, 25);
+    CHECK(client_send_plain(&h, GB_OP_ATTEST_REQ, sealed, sealed_len));
+    CHECK(client_pop_plain(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_ATTEST_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_CERT_NOT_FOUND);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.failed_attempts, 1);
+    CHECK(snapshot.window_open);
+
+    /* Second wrong Pake3 reaches the attempt limit and closes the window. */
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0xB0 + i);
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, req_data,
+                             buf, sizeof(buf), &len));
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_SUCCESS);
+    pake_status = harness_complete_pake(&h, req_data, buf, len,
+                                        config.static_passcode,
+                                        config.pake_salt, config.pake_salt_len,
+                                        config.pake_iterations, true, NULL);
+    CHECK_INT_EQ(pake_status, GB_ASSOC_PAKE_CONFIRM_FAILED);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.failed_attempts, 2);
+    CHECK(!snapshot.window_open);
+
+    for (size_t i = 0; i < sizeof(init_random); i++) init_random[i] = (uint8_t)(0xC0 + i);
+    CHECK(harness_send_pbkdf(&h, 0x03u, 0, init_random, NULL,
+                             buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PBKDF_PARAM_RSP);
+    CHECK_INT_EQ(buf[1], GB_ASSOC_WINDOW_CLOSED);
+
+    harness_free(&h);
+}
+
+int main(void)
+{
+    TEST_RUN(test_full_flow);
+    TEST_RUN(test_association_errors);
+    return test_summary("stack");
+}

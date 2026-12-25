@@ -12,7 +12,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **物模型**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 直接生成 TinySpec 设备代码（`samples/<name>/gen/device/c/`），同时生成等价的 GB 物模型表（`gen/gb_model.c/.h`）；运行时实例与约束校验、CBOR 编码用于本地模型查询。
 - **物模型桥接**：`gbbridge`（公开头文件 `gbcore/gb_bridge.h`）把 `gb_server` 的属性读写/动作/事件与 TinySpec 生成的产品代码连接起来，应用只需实现生成契约 `impl/product_impl.h` 中的设备行为。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
-- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密、MsgID 重放检查。
+- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `gb-core-swift` 一致）、MsgID 重放检查。
 - **设备端协议栈**：配置关联（PBKDF → PAKE → Attest → Provision）、ACL 查询/删除、会话建立/关闭、产品信息、本地模型分段查询、属性读写/定时写、动作调用/定时调用、属性上报、事件上报、心跳、配置关联窗口与恢复出厂。
 - **示例设备**：调光照明、智能插座、温湿度传感器、电动窗帘，均由 JSON 物模型生成代码，示例只实现属性读写、动作与状态模拟。
 
@@ -31,7 +31,7 @@ src/platform/          跨平台平台适配与可选 UDP socket 模块
 samples/               四个示例设备：model.json、生成代码 gen/（device/c + gb_model.c/.h）、手写 product_impl.c / main.c
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
 gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
-site/                  GitHub Pages 静态网页：qrcode.html 与 qrcode.js（浏览器本地生成二维码）
+site/                  GitHub Pages 静态站点：index.html（协议栈介绍与使用指南）与 qrcode.html / qrcode.js（浏览器本地生成二维码）
 .github/workflows/     pages.yml：push 到 main 时部署 site/ 到 GitHub Pages
 tests/                 CTest 测试套件（codec / crypto / transport / stack / bridge）
 doc/DESIGN.md          架构与协议实现说明
@@ -135,9 +135,10 @@ ctest --test-dir build-sanitize --output-on-failure
 
 ### 网页二维码
 
-`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，由 `.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时部署到 GitHub Pages（需在仓库 Settings → Pages 中将 Source 设为 GitHub Actions）。访问：
+`site/index.html` 是项目首页，包含 C 版本协议栈的实现概览、分层架构、快速构建与测试命令、开发者集成示例、物模型代码生成流程、移植说明与文档索引；`site/qrcode.html` 与 `site/qrcode.js` 提供配网二维码页面。它们由 `.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时部署到 GitHub Pages（需在仓库 Settings → Pages 中将 Source 设为 GitHub Actions）。访问：
 
 ```
+https://gb-t-46456.github.io/gb-core/
 https://gb-t-46456.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
 ```
 

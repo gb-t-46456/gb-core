@@ -65,7 +65,7 @@ void gb_session_cipher_init(gb_session_cipher *cipher, const uint8_t session_key
                             uint16_t local_session_id, uint16_t peer_session_id,
                             uint8_t local_direction);
 void gb_session_nonce(uint8_t direction, uint8_t session_flag,
-                      uint16_t session_id, uint32_t msg_id, uint8_t nonce[13]);
+                      uint16_t session_id, uint32_t msg_id, uint8_t nonce[12]);
 
 /* `flag` must not contain ENCRYPTED; it is added automatically. */
 bool gb_session_seal(const gb_session_cipher *cipher,

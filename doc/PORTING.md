@@ -117,7 +117,7 @@ for (;;) {
 - 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
 - 物模型以静态常量结构体保存在 flash/rodata，运行时实例只为属性当前值分配 `gb_value`。
 - `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应评估 `gb_bridge` 与 TinySpec 开销，或改用纯 `gbcore` C 物模型 API。
-- 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbbridge` 均不依赖它们。
+- 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的项目介绍页与二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbbridge` 均不依赖它们。
 
 ## 4. 凭据与 Attestation
 
@@ -136,3 +136,4 @@ for (;;) {
 - [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；如使用 JSON 物模型 + 生成代码，确认 `GB_TINYSPEC_DIR` 可找到 tiny-spec 或在 component 中包含其源码。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
 - [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；使用生成代码时再验证 `gb_bridge_sync_properties()`、远端写/动作与本地 `gb_bridge_notify_property()` 上报。
+- [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；`test_transport` 内置由 `gb-core-swift` 生成的已知答案帧向量用于回归。

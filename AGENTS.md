@@ -38,7 +38,7 @@ src/stack/              gb_server.c 核心与传输桥接；gb_server_associatio
 src/bridge/             gb_bridge.c：gb_server 与 TinySpec 生成产品代码桥接（目标 gbbridge）
 src/platform/           gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器
 samples/                四个示例设备（model.json + gen/ 生成代码 + product_impl.c + main.c）与共享运行器（打印二维码网页链接）
-site/                  GitHub Pages 静态网页：qrcode.html + qrcode.js 客户端生成二维码
+site/                  GitHub Pages 静态站点：index.html 项目介绍与开发者指南；qrcode.html + qrcode.js 客户端生成二维码
 .github/workflows/     pages.yml：push 到 main / 手动触发时部署 site/ 到 GitHub Pages
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成设备代码 + GB 模型表
 gen.sh / gen.bat        重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
@@ -49,7 +49,7 @@ tests/                  test_codec / test_crypto / test_transport / test_stack /
 
 - **分层**：传输帧 → 安全会话层（明文/加密）→ 业务层 `OpCode(1) | Data`。多字节整数除注明外均为小端。
 - **可靠传输同步**：SyncRequest 无选项；SyncResponse 带响应方 4 字节随机数 `syncNonce` 与参数；SyncConfirm 必须回显 SyncResponse 的随机数。默认 MSS 1400、窗口 4、接收缓冲 8192、最大消息 65535。服务端每个对端的可靠传输由 `gb_peer_context` 按默认配置创建。
-- **安全会话 Nonce**：`Direction(1) || SessionFlag(1) || SessionID(对端,2 LE) || MsgID(4 LE) || 0x00[5]`，共 13 字节（曾因只清零 4 字节导致末字节未初始化，测试随机失败）。AAD = `[SrcDID] || [DstDID]`。先校验 MIC 再检查 `msgId > rx_msg_id`。
+- **安全会话 Nonce**：`Direction(1) || SessionFlag(1) || SessionID(对端,2 LE) || MsgID(4 LE) || 0x00[4]`，共 12 字节（与第 1 部分表 8-8-7 及 `gb-core-swift` 一致；曾误用 13 字节导致 C 设备丢弃 Swift/App 加密帧）。AAD = `[SrcDID] || [DstDID]`。先校验 MIC 再检查 `msgId > rx_msg_id`。
 - **业务 TLV**：业务 tag 2 字节 `CID<<8 | PID/AID/EID`（CID 高字节在前），嵌套 tag 1 字节 PID；变长长度 1 字节 <0x80，2 字节 `110xxxxx 10xxxxxx`，3 字节 `1110xxxx 10xxxxxx 10xxxxxx`。**成功项** `[tag2][varLen][value]`；**失败项** `[tag2][0x00][feedback u16 LE]`（共 5 字节，不是普通 TLV，通用 TLV 解码器无法直接混合解析）。
 - **操作码**：属性读 `0x58/0x59`、写 `0x5A/0x5B`、定时写 `0x5C`、动作 `0x5D/0x5E`、定时动作 `0x5F`、属性上报 `0x60`、事件上报 `0x61`、心跳 `0x4A`、ACL 查询 `0x21/0x22`、删除 `0x23/0x24`、通知 `0x25`；不支持的操作码回 `0xFF | opcode`。
 - **返回码**：`0 SUCCESS`、`1 FAILURE`、`11 PARTIAL_SUCCESS`、`12 VALID_TIME_EXPIRED`、`13 TIMED_VALIDATION_UNSUPPORTED`、`14 TIME_NOT_SYNCHRONIZED`。定时写/调用校验顺序：14 → 12 → 13。
@@ -90,6 +90,6 @@ ctest --test-dir build-sanitize --output-on-failure
 ./build/samples/gb_sample_lighting --verbose
 ```
 
-示例启动时默认打印附录 E.1 二维码网页链接（`--qr-url URL` 可覆盖基础地址），交互式终端输出 OSC 8 可点击链接；网页 `site/qrcode.html?data=...`（也支持 `#data=...`）在浏览器本地生成二维码，不加载第三方资源。
+示例启动时默认打印附录 E.1 二维码网页链接（`--qr-url URL` 可覆盖基础地址），交互式终端输出 OSC 8 可点击链接；网页 `site/qrcode.html?data=...`（也支持 `#data=...`）在浏览器本地生成二维码，不加载第三方资源。站点首页 `site/index.html` 提供 C 协议栈实现介绍、架构、构建测试、集成、物模型生成与移植文档，二者均由 `pages.yml` 部署。
 
 开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增核心源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`（桥接源码属于独立的 `gbbridge` 目标）。

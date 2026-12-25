@@ -114,7 +114,7 @@ void gb_session_cipher_init(gb_session_cipher *cipher, const uint8_t session_key
 }
 
 void gb_session_nonce(uint8_t direction, uint8_t session_flag,
-                      uint16_t session_id, uint32_t msg_id, uint8_t nonce[13])
+                      uint16_t session_id, uint32_t msg_id, uint8_t nonce[12])
 {
     nonce[0] = direction;
     nonce[1] = session_flag;
@@ -124,7 +124,7 @@ void gb_session_nonce(uint8_t direction, uint8_t session_flag,
     nonce[5] = (uint8_t)((msg_id >> 8) & 0xFFu);
     nonce[6] = (uint8_t)((msg_id >> 16) & 0xFFu);
     nonce[7] = (uint8_t)((msg_id >> 24) & 0xFFu);
-    memset(nonce + 8, 0, 5);
+    memset(nonce + 8, 0, 4);
 }
 
 static void header_mask(const uint8_t key[16], const uint8_t *pseudonym,
@@ -189,7 +189,7 @@ bool gb_session_seal(const gb_session_cipher *cipher,
         memcpy(aad + aad_len, dst_did, GB_SESSION_DID_LENGTH);
         aad_len += GB_SESSION_DID_LENGTH;
     }
-    uint8_t nonce[13];
+    uint8_t nonce[12];
     gb_session_nonce(cipher->local_direction, actual_flag,
                      cipher->peer_session_id, msg_id, nonce);
     gb_buf ciphertext;
@@ -197,7 +197,7 @@ bool gb_session_seal(const gb_session_cipher *cipher,
     bool ok = gb_buf_reserve(&ciphertext, plaintext_len + GB_SESSION_MIC_LENGTH);
     size_t sealed_len = 0;
     if (ok) {
-        ok = gb_aes_ccm_seal(cipher->session_key, nonce, 13, aad, aad_len,
+        ok = gb_aes_ccm_seal(cipher->session_key, nonce, 12, aad, aad_len,
                              plaintext, plaintext_len, GB_SESSION_MIC_LENGTH,
                              ciphertext.data, &sealed_len);
         if (ok) ciphertext.len = sealed_len;
@@ -252,7 +252,7 @@ gb_session_open_result gb_session_open(const gb_session_cipher *cipher,
         aad_len += GB_SESSION_DID_LENGTH;
     }
     uint8_t peer_direction = cipher->local_direction == 0 ? 1 : 0;
-    uint8_t nonce[13];
+    uint8_t nonce[12];
     gb_session_nonce(peer_direction, envelope.flag, envelope.session_id, msg_id, nonce);
     if (envelope.cipher_len < GB_SESSION_MIC_LENGTH)
         return GB_SESSION_OPEN_AUTH_FAILED;
@@ -265,7 +265,7 @@ gb_session_open_result gb_session_open(const gb_session_cipher *cipher,
         if (!plain) return GB_SESSION_OPEN_INVALID;
     }
     size_t plain_len = 0;
-    bool opened = gb_aes_ccm_open(cipher->session_key, nonce, 13, aad, aad_len,
+    bool opened = gb_aes_ccm_open(cipher->session_key, nonce, 12, aad, aad_len,
                                   envelope.cipher_and_mic, envelope.cipher_len,
                                   GB_SESSION_MIC_LENGTH, plain, &plain_len);
     if (!opened) {

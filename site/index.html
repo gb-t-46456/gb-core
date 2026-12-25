@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="gb-core：GB/T 46456 第 1 部分（局域网接入要求）设备端协议栈的跨平台 C99 实现。">
+<title>gb-core · GB/T 46456 设备端协议栈（C99）</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page-bg: #f4f6f9;
+    --surface: #ffffff;
+    --surface-soft: #eef3f9;
+    --text: #18202b;
+    --muted: #5d6a7a;
+    --border: #dce3ec;
+    --code-bg: #111a25;
+    --code-text: #e6edf6;
+    --inline-code-bg: #eef3f9;
+    --accent: #1668d9;
+    --accent-soft: #e7f0fe;
+    --accent-hover: #0f56b8;
+    --green: #16804b;
+    --green-soft: #e5f5ec;
+    --shadow: 0 12px 36px rgba(20, 30, 45, 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page-bg: #0d131b;
+      --surface: #151d28;
+      --surface-soft: #111a24;
+      --text: #e8edf4;
+      --muted: #9aa7b8;
+      --border: #2a3544;
+      --code-bg: #0a1017;
+      --code-text: #e6edf6;
+      --inline-code-bg: #101a26;
+      --accent: #5aa2ff;
+      --accent-soft: #13263f;
+      --accent-hover: #82b8ff;
+      --green: #56c98c;
+      --green-soft: #10261b;
+      --shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--page-bg);
+    color: var(--text);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  :not(pre) > code {
+    padding: 0.14em 0.4em;
+    border-radius: 5px;
+    background: var(--inline-code-bg);
+    color: var(--text);
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  /* Top navigation */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-bottom: 1px solid var(--border);
+    background: var(--page-bg);
+    background: color-mix(in srgb, var(--page-bg) 88%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    min-height: 58px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text);
+    font-weight: 750;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .brand:hover { text-decoration: none; }
+  .brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 18px;
+    font-size: 13.5px;
+  }
+  .nav-links a { color: var(--muted); font-weight: 600; }
+  .nav-links a:hover { color: var(--accent); text-decoration: none; }
+
+  /* Hero */
+  .hero {
+    padding: 70px 0 48px;
+    background:
+      radial-gradient(900px 420px at 85% -10%, var(--accent-soft), transparent 65%),
+      linear-gradient(180deg, transparent, transparent);
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+    gap: 36px;
+    align-items: center;
+  }
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 5vw, 52px);
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+  }
+  .hero-lead {
+    max-width: 660px;
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 16.5px;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+  .badge.accent {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 26px;
+  }
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .button.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .button.primary:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+    color: #ffffff;
+  }
+  .hero-card {
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .hero-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+  .hero-card pre {
+    margin: 0;
+    padding: 16px;
+    background: var(--code-bg);
+    color: var(--code-text);
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+
+  /* Sections */
+  section { padding: 26px 0; }
+  .section-head { margin-bottom: 18px; }
+  h2 {
+    margin: 0;
+    font-size: clamp(23px, 3vw, 30px);
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+  }
+  .section-head p {
+    max-width: 760px;
+    margin: 8px 0 0;
+    color: var(--muted);
+  }
+  h3 { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
+  .grid { display: grid; gap: 16px; }
+  .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    padding: 20px;
+  }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  .card ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .card li + li { margin-top: 4px; }
+  .card .tag {
+    display: inline-block;
+    margin-bottom: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .stat {
+    padding: 18px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .stat strong {
+    display: block;
+    font-size: 25px;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+  }
+  .stat span { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; }
+
+  /* Architecture */
+  .arch {
+    display: grid;
+    gap: 10px;
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .arch-row {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
+  }
+  .arch-label {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 9px;
+    background: var(--surface-soft);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 750;
+  }
+  .arch-boxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .arch-box {
+    flex: 1 1 150px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--page-bg);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .arch-box strong { display: block; font-size: 13px; }
+  .arch-box span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .arch-box.highlight {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-soft);
+  }
+
+  /* Code blocks */
+  .code-card {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+  .code-card pre {
+    margin: 0;
+    padding: 16px;
+    background: var(--code-bg);
+    color: var(--code-text);
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+    tab-size: 4;
+  }
+  .code-note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  /* Steps */
+  .steps {
+    display: grid;
+    gap: 12px;
+    counter-reset: step;
+  }
+  .step {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .step::before {
+    counter-increment: step;
+    content: counter(step);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .step p { margin: 0; color: var(--muted); font-size: 14px; }
+  .step p + p { margin-top: 6px; }
+
+  /* Tables & lists */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: 0.03em; background: var(--surface-soft); }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+
+  .link-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .link-card {
+    display: block;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .link-card:hover { border-color: var(--accent); text-decoration: none; }
+  .link-card strong { display: block; font-size: 14px; }
+  .link-card span { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+  .link-card code { color: var(--accent); font-size: 12px; }
+
+  .note {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-soft);
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .note strong { color: var(--text); }
+
+  footer {
+    margin-top: 34px;
+    padding: 26px 0 36px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 20px;
+  }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  .footer a { color: inherit; }
+  .footer a:hover { color: var(--accent); }
+
+  @media (max-width: 880px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .arch-row { grid-template-columns: 1fr; }
+    .arch-label { padding: 4px 8px; background: transparent; }
+  }
+  @media (max-width: 620px) {
+    .nav-inner { align-items: flex-start; flex-direction: column; padding: 10px 0; }
+    .nav-links { justify-content: flex-start; }
+    .hero { padding-top: 42px; }
+    .grid.cols-2, .grid.cols-3, .grid.cols-4, .link-grid { grid-template-columns: 1fr; }
+    .button { flex: 1 1 auto; }
+  }
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">GB</span>
+      <span>gb-core</span>
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#features">特性</a>
+      <a href="#architecture">架构</a>
+      <a href="#quickstart">快速开始</a>
+      <a href="#integration">集成</a>
+      <a href="#model">物模型生成</a>
+      <a href="#porting">移植</a>
+      <a href="#docs">文档</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">GB/T 46456 第 1 部分 · 局域网接入要求</p>
+        <h1>设备端协议栈的<br>C99 跨平台实现</h1>
+        <p class="hero-lead">
+          <strong>gb-core</strong> 面向设备侧实现 GB/T 46456 智能家居互联互通协议：
+          覆盖配网关联、SPAKE2+ / Attestation、安全会话、可靠传输、物模型查询与
+          属性 / 动作 / 事件交互。核心只依赖 C99 标准库与可替换平台适配层，
+          可运行于 macOS、Windows、Linux、RTOS 与 ESP32 等 MCU。
+        </p>
+        <div class="badges" aria-label="项目标签">
+          <span class="badge accent">C99 · 无 OS 依赖</span>
+          <span class="badge">macOS / Windows / Linux</span>
+          <span class="badge">RTOS / ESP32</span>
+          <span class="badge">4 个示例设备</span>
+          <span class="badge">与 gb-core-swift 互通</span>
+        </div>
+        <div class="actions">
+          <a class="button primary" href="#quickstart">快速开始</a>
+          <a class="button" href="#integration">查看集成方式</a>
+          <a class="button" href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">GitHub 仓库</a>
+        </div>
+      </div>
+
+      <aside class="hero-card" aria-label="设备端最小集成示例">
+        <div class="hero-card-head">
+          <span>设备端入口</span>
+          <span>gbcore/gb_server.h</span>
+        </div>
+<pre><code>#include "gbcore/gb_server.h"
+
+gb_server_config config;
+gb_server_config_init_from_model(
+    &amp;config, &amp;my_model, "My Device");
+
+gb_server *server = gb_server_create(
+    &amp;config, &amp;my_model, my_ctx, send_datagram);
+
+/* 收到网络报文 */
+gb_server_handle_datagram(
+    server, &amp;from_peer, data, len);
+
+/* 周期推进协议栈定时器 */
+gb_server_tick(
+    server, gb_platform_monotonic_ms());</code></pre>
+      </aside>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <section aria-label="项目概览">
+      <div class="grid cols-4">
+        <div class="stat">
+          <strong>C99</strong>
+          <span>核心库仅依赖标准库与 gb_platform，适配裸机与 RTOS</span>
+        </div>
+        <div class="stat">
+          <strong>gbcore + gbbridge</strong>
+          <span>纯 C 物模型可直接使用，也可桥接 TinySpec 生成代码</span>
+        </div>
+        <div class="stat">
+          <strong>5 组测试</strong>
+          <span>编解码、密码学、传输、完整设备流程与产品桥接</span>
+        </div>
+        <div class="stat">
+          <strong>1 条生成链路</strong>
+          <span>model.json → gb-device-generator → 设备 C 代码</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <h2>实现内容</h2>
+        <p>从字节编解码到设备业务编排的完整设备端协议栈，并提供可选的 UDP 适配器、物模型桥接与示例设备。</p>
+      </div>
+      <div class="grid cols-3">
+        <article class="card">
+          <span class="tag">协议流程</span>
+          <h3>关联 · 会话 · 业务</h3>
+          <p>实现设备侧绝大部分第 1 部分交互流程：</p>
+          <ul>
+            <li>PBKDFParamReq/Resp → PAKE1/2/3/Result → Attest → Provision</li>
+            <li>SessionReq/Rsp/Finish/Close 与 LTK / 会话密钥派生</li>
+            <li>ACL 查询、删除与删除通知，恢复出厂</li>
+            <li>产品信息、本地模型分段查询、属性读写 / 定时写、动作 / 定时动作、属性与事件上报、心跳</li>
+          </ul>
+        </article>
+        <article class="card">
+          <span class="tag">安全</span>
+          <h3>密码学与加密会话</h3>
+          <p>密码学算法全部以可移植 C99 实现：</p>
+          <ul>
+            <li>SHA-256 / HMAC / HKDF / PBKDF2</li>
+            <li>AES-128-CCM（RFC 3610）、P-256 ECDH / ECDSA</li>
+            <li>SPAKE2+ 与设备凭据、证书链 Attestation</li>
+            <li>加密会话帧、MsgHeader 混淆、12 字节 Nonce、MsgID 重放检查</li>
+          </ul>
+        </article>
+        <article class="card">
+          <span class="tag">传输</span>
+          <h3>可靠传输与帧编解码</h3>
+          <ul>
+            <li>同步握手（SyncRequest / SyncResponse / SyncConfirm）</li>
+            <li>MSS 分片、发送窗口、累计 ACK、乱序缓存与重组、超时指数退避重传</li>
+            <li>明文 / 加密会话帧与业务 TLV / 嵌套 TLV / TLV8</li>
+            <li>所有定时由显式 <code>now_ms</code> 驱动，无需后台线程</li>
+          </ul>
+        </article>
+        <article class="card">
+          <span class="tag">物模型</span>
+          <h3>JSON 描述与代码生成</h3>
+          <ul>
+            <li><code>model.json</code> 描述产品功能定义</li>
+            <li><code>gb-device-generator</code> 生成 TinySpec 设备 C 代码与契约</li>
+            <li>同时生成完整 GB 物模型表 <code>gb_model.c/.h</code></li>
+            <li>运行时约束校验与 CBOR 编码，用于本地模型查询</li>
+          </ul>
+        </article>
+        <article class="card">
+          <span class="tag">桥接</span>
+          <h3>gbbridge 产品桥接</h3>
+          <ul>
+            <li>属性 getter / setter 接入生成产品的 <code>onGet/onSet</code></li>
+            <li>动作自动注册并映射参数 piid / iid</li>
+            <li>TinySpec 属性变化与事件通知转回 GB 模型上报</li>
+            <li>提供 <code>gb_bridge_sync_properties()</code> 与 <code>gb_bridge_notify_property()</code></li>
+          </ul>
+        </article>
+        <article class="card">
+          <span class="tag">配网</span>
+          <h3>二维码与示例运行器</h3>
+          <ul>
+            <li>附录 E.1 配网载荷、CRC16/IH、E.1.7 口令与厂商扩展</li>
+            <li>示例打印可点击的二维码网页链接</li>
+            <li>浏览器本地生成 SVG 二维码，不依赖第三方服务</li>
+            <li>内置四个设备模板与统一运行器</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="section-head">
+        <h2>分层架构</h2>
+        <p>协议栈以显式的 <code>gb_server</code> 实例为中心，应用只需提供收发回调与事件循环；网络栈、产品模型与业务实现均可替换。</p>
+      </div>
+      <div class="arch" aria-label="gb-core 分层架构图">
+        <div class="arch-row">
+          <div class="arch-label">应用与示例</div>
+          <div class="arch-boxes">
+            <div class="arch-box"><strong>samples/</strong><span>调光照明 · 智能插座 · 温湿度传感器 · 电动窗帘</span></div>
+            <div class="arch-box"><strong>应用主循环</strong><span>收包 → handle_datagram → tick → 设备 tick</span></div>
+          </div>
+        </div>
+        <div class="arch-row">
+          <div class="arch-label">产品模型</div>
+          <div class="arch-boxes">
+            <div class="arch-box"><strong>生成的 TinySpec 代码</strong><span>gen/device/c：Product_Create、处理器、product_impl.h</span></div>
+            <div class="arch-box highlight"><strong>gbbridge</strong><span>gb_bridge：属性 / 动作 / 事件桥接</span></div>
+            <div class="arch-box"><strong>GB 物模型表</strong><span>gen/gb_model.c/.h + CBOR 编码</span></div>
+          </div>
+        </div>
+        <div class="arch-row">
+          <div class="arch-label">设备端服务</div>
+          <div class="arch-boxes">
+            <div class="arch-box highlight"><strong>gb_server</strong><span>对端管理 · 数据报分发 · 设备业务编排</span></div>
+            <div class="arch-box"><strong>关联</strong><span>PBKDF / PAKE / Attest / Provision</span></div>
+            <div class="arch-box"><strong>会话与 ACL</strong><span>SessionReq/Rsp/Finish、ACL、心跳</span></div>
+            <div class="arch-box"><strong>业务</strong><span>产品信息、本地模型、属性 / 动作 / 上报</span></div>
+          </div>
+        </div>
+        <div class="arch-row">
+          <div class="arch-label">协议基础设施</div>
+          <div class="arch-boxes">
+            <div class="arch-box"><strong>gb_session</strong><span>明文 / 加密帧、混淆、AES-CCM、Nonce/AAD</span></div>
+            <div class="arch-box"><strong>gb_reliable</strong><span>同步、分片、窗口、ACK、重传、重组</span></div>
+            <div class="arch-box"><strong>gb_codec / gb_model / gb_qr</strong><span>编解码、TLV、CBOR、物模型、二维码载荷</span></div>
+            <div class="arch-box"><strong>密码学</strong><span>SHA-256、HKDF、AES-CCM、P-256、SPAKE2+、凭据</span></div>
+          </div>
+        </div>
+        <div class="arch-row">
+          <div class="arch-label">平台与网络</div>
+          <div class="arch-boxes">
+            <div class="arch-box highlight"><strong>gb_platform</strong><span>随机数 / 单调时钟 / 睡眠：POSIX、Windows、ESP-IDF、GB_PLATFORM_USER</span></div>
+            <div class="arch-box"><strong>gbudp（可选）</strong><span>POSIX / Winsock UDP socket 适配器</span></div>
+            <div class="arch-box"><strong>任意网络栈</strong><span>lwIP / 串口网关等直接调用 handle_datagram</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="code-note">核心库目标为 <code>gbcore</code>；可选目标包括 <code>gbbridge</code>（依赖 tiny-spec）与 <code>gbudp</code>（UDP socket）。关闭 UDP 后仍构建核心库、桥接与全部测试。</p>
+    </section>
+
+    <section id="quickstart">
+      <div class="section-head">
+        <h2>快速开始</h2>
+        <p>需要 C99 编译器、CMake ≥ 3.16，以及已初始化的 <code>third_party/tiny-core</code> 与 <code>third_party/tiny-spec</code> 子模块。日常构建不需要 Node.js 或 Python。</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="code-card">
+          <div class="code-head">
+            <span>构建、测试并运行照明示例</span>
+            <span>macOS / Linux</span>
+          </div>
+<pre><code>git clone https://github.com/gb-t-46456/gb-core.git
+cd gb-core
+git submodule update --init --recursive
+
+cmake -S . -B build \
+  -DGB_BUILD_TESTS=ON \
+  -DGB_WARNINGS_AS_ERRORS=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+
+./build/samples/gb_sample_lighting --verbose</code></pre>
+        </div>
+        <div class="code-card">
+          <div class="code-head">
+            <span>常用示例运行参数</span>
+            <span>四个示例共用运行器</span>
+          </div>
+<pre><code># 指定端口、口令与 DID
+./build/samples/gb_sample_lighting \
+  --port 46456 --did 00112233445566778899aa \
+  --passcode 13579246805
+
+# 启用 Attestation 证书链与签名
+./build/samples/gb_sample_smart_socket \
+  --credentials /path/to/test_credentials.json
+
+# 关闭自动探测地址提示，指定二维码公布的地址
+./build/samples/gb_sample_lighting --host 192.168.1.20
+
+# 其他通用选项
+# --no-window --window SECONDS --no-auto-report --no-timed
+# --qr-url URL --verbose --help</code></pre>
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top:16px">
+        <div class="note">
+          <strong>Sanitizer 构建：</strong>
+          <code>cmake -S . -B build-sanitize -DGB_BUILD_TESTS=ON -DGB_ENABLE_SANITIZERS=ON</code>，
+          用于验证 AddressSanitizer / UndefinedBehaviorSanitizer 下的完整流程。
+        </div>
+        <div class="note">
+          <strong>配网二维码：</strong>
+          示例启动时会打印 <code>QR link</code>，指向本站
+          <a href="qrcode.html">qrcode.html</a> 并在浏览器本地生成二维码。
+          交互式终端中可直接点击 OSC 8 链接。
+        </div>
+      </div>
+    </section>
+
+    <section id="integration">
+      <div class="section-head">
+        <h2>开发者集成</h2>
+        <p>直接使用纯 C 物模型时只需链接 <code>gbcore</code> 并实现一个发送回调；使用生成产品代码时再增加 <code>gbbridge</code> 与 TinySpec。</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="code-card">
+          <div class="code-head">
+            <span>最小设备端集成</span>
+            <span>C99</span>
+          </div>
+<pre><code>#include "gbcore/gb_server.h"
+#include "gbcore/gb_platform.h"
+
+static void send_datagram(void *user, const gb_peer *to,
+                          const uint8_t *data, size_t len)
+{
+    /* UDP / lwIP / 串口网关发送到 to */
+}
+
+gb_server_config config;
+gb_server_config_init_from_model(
+    &amp;config, &amp;my_model, "My Device");
+
+gb_server *server = gb_server_create(
+    &amp;config, &amp;my_model, my_ctx, send_datagram);
+gb_server_set_action_handler(
+    server, 2, 1, my_action_handler, my_ctx);
+
+/* 收到任意报文时 */
+gb_server_handle_datagram(server, &amp;from, data, len);
+
+/* 周期推进定时器（建议约 10 ms） */
+gb_server_tick(server, gb_platform_monotonic_ms());
+
+/* 本地属性变化 / 事件 */
+gb_server_set_property(server, 2, 1, &amp;value, true);
+gb_server_emit_event(server, 2, 1, NULL);</code></pre>
+        </div>
+        <div class="code-card">
+          <div class="code-head">
+            <span>接入生成的产品代码（gbbridge）</span>
+            <span>gb_bridge.h · TinySpec</span>
+          </div>
+<pre><code>#include "gbcore/gb_bridge.h"
+#include "product/ProductCreate.h"
+
+/* 创建 server 之后 */
+gb_bridge *bridge =
+    gb_bridge_create(server, Product_Create);
+if (!bridge) {
+    /* 处理失败 */
+}
+
+/* setup 初始化状态后同步到 GB 模型 */
+gb_bridge_sync_properties(bridge);
+
+/* 应用局部状态变化时上报 */
+gb_bridge_notify_property(bridge, 2, 1);
+
+/* 触发生成的设备事件 */
+(void)event_3_1_overheat_protection(
+    gb_bridge_product(bridge));
+
+/* 销毁顺序：先 bridge，再 server */
+gb_bridge_destroy(bridge);
+gb_server_destroy(server);</code></pre>
+        </div>
+      </div>
+      <p class="code-note">
+        物模型以静态结构体保存在 rodata，运行时实例只为属性当前值分配内存；协议栈 API 需由应用串行化调用（同一任务，或用互斥锁 / 消息队列串行化）。
+        完整 API 说明见 <a href="https://github.com/gb-t-46456/gb-core/blob/main/README.md" rel="noopener noreferrer">README.md</a> 与
+        <a href="https://github.com/gb-t-46456/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">doc/DESIGN.md</a>。
+      </p>
+    </section>
+
+    <section id="model">
+      <div class="section-head">
+        <h2>物模型 JSON 与代码生成</h2>
+        <p>设备功能由 <code>samples/&lt;name&gt;/model.json</code> 描述，通过 <code>gen.sh</code> / <code>gen.bat</code> 调用 <code>gb-device-generator</code> 生成两层模型代码。</p>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <div>
+            <h3>编辑物模型</h3>
+            <p>修改 <code>samples/&lt;name&gt;/model.json</code>，描述属性、动作、事件、格式、访问权限、范围/步长、值列表与单位等。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div>
+            <h3>运行生成脚本</h3>
+            <p>macOS / Linux：<code>./gen.sh</code>（可用 <code>--only lighting</code> 只生成指定示例）；Windows：<code>gen.bat</code>。脚本包装 <code>python3 tools/generate_samples.py</code>。</p>
+            <p>重新生成需要 Node.js ≥ 18、已安装的 <code>gb-device-generator</code>（<code>npm install -g gb-device-generator</code>，也可通过 <code>--generator</code>、<code>$GB_DEVICE_GENERATOR</code> 或同级工作区 <code>../gb-device-generator/dist/cli.js</code> 指定）与 Python 3。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div>
+            <h3>检查生成产物</h3>
+            <div class="table-wrap" style="margin-top:8px">
+              <table>
+                <thead>
+                  <tr><th>路径</th><th>内容</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>samples/&lt;name&gt;/gen/device/c/</code></td>
+                    <td>TinySpec 产品代码：<code>Product_Create</code>、属性/动作处理器、<code>impl/product_impl.h</code> 契约、事件与动作结果封装</td>
+                  </tr>
+                  <tr>
+                    <td><code>samples/&lt;name&gt;/gen/gb_model.c/.h</code></td>
+                    <td>保留完整 GB 元数据的物模型表，供 <code>gb_server</code> 与 <code>gbbridge</code> 使用</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="step">
+          <div>
+            <h3>实现设备行为</h3>
+            <p>在 <code>product_impl.c</code> 中实现 <code>product_impl.h</code> 声明的属性 getter/setter 与动作函数，并在 <code>main.c</code> 中装配模型、产品工厂与 <code>setup</code> / <code>tick</code> 回调。生成的 <code>gen/</code> 随仓库提交，不要手写修改生成文件。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="porting">
+      <div class="section-head">
+        <h2>移植到 RTOS / MCU</h2>
+        <p>核心库不调用 POSIX socket 或 OS 线程 API；平台相关逻辑集中在 <code>src/platform/</code>。</p>
+      </div>
+      <div class="grid cols-3">
+        <article class="card">
+          <h3>平台钩子</h3>
+          <p>公开接口位于 <code>gbcore/gb_platform.h</code>：随机数、单调时钟、墙钟与睡眠。</p>
+          <ul>
+            <li>POSIX / Windows / ESP-IDF 自动选择内置实现</li>
+            <li>裸机或 FreeRTOS 定义 <code>GB_PLATFORM_USER</code>，实现 <code>gb_port_random_bytes()</code> 与 <code>gb_port_monotonic_ms()</code></li>
+            <li>生产设备必须提供硬件或系统 CSPRNG</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>网络接入</h3>
+          <p>不需要 UDP socket 模块即可集成。把收到的数据报解析为 <code>gb_peer</code>，调用：</p>
+          <ul>
+            <li><code>gb_server_handle_datagram(server, &amp;from, data, len)</code></li>
+            <li>在发送回调中投递到目标 <code>gb_peer</code></li>
+            <li>周期调用 <code>gb_server_tick(server, now_ms)</code></li>
+            <li>lwIP / 串口网关等环境关闭 <code>GB_BUILD_UDP=OFF</code></li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>资源与裁剪</h3>
+          <p>使用标准 C 堆分配；可配置对端/会话/ACL/动作处理器上限与可靠传输接收缓冲。</p>
+          <ul>
+            <li>默认每服务端最多 8 个对端、8 个会话、32 条 ACL、16 个动作处理器</li>
+            <li>可靠传输默认 <code>max_rx_buf = 8192</code>，可按 MCU 内存调整</li>
+            <li>物模型常量放 flash/rodata；资源紧张时可只用 <code>gbcore</code>，不启用 TinySpec 桥接</li>
+          </ul>
+        </article>
+      </div>
+      <div class="note" style="margin-top:16px">
+        <strong>嵌入式构建选项：</strong>
+        <code>GB_BUILD_UDP=OFF</code>、<code>GB_BUILD_SAMPLES=OFF</code>、<code>GB_BUILD_TESTS=OFF</code>、<code>GB_INSTALL=OFF</code>，
+        并按需设置 <code>GB_TINYCORE_DIR</code> / <code>GB_TINYSPEC_DIR</code>。关闭 UDP 时仍会构建 <code>gbcore</code>、<code>gbbridge</code> 与测试套件。
+        详细清单见 <a href="https://github.com/gb-t-46456/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">doc/PORTING.md</a>。
+      </div>
+    </section>
+
+    <section id="samples">
+      <div class="section-head">
+        <h2>四个示例设备</h2>
+        <p>每个示例目录结构一致：<code>model.json</code> 源文件、<code>gen/</code> 生成代码、<code>product_impl.c</code> 设备行为与 <code>main.c</code> 装配代码。</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>示例</th><th>设备模板</th><th>能力</th><th>运行</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>gb_sample_lighting</code></td>
+              <td><code>dimming-lighting</code></td>
+              <td>开关、亮度、渐变时间、默认上电状态；动作 <code>toggle</code> / <code>dev-identify</code></td>
+              <td><code>./build/samples/gb_sample_lighting</code></td>
+            </tr>
+            <tr>
+              <td><code>gb_sample_smart_socket</code></td>
+              <td><code>smart-socket</code></td>
+              <td>开关动作、指示灯、功率统计与告警、童锁；周期模拟功率变化</td>
+              <td><code>./build/samples/gb_sample_smart_socket</code></td>
+            </tr>
+            <tr>
+              <td><code>gb_sample_temperature_sensor</code></td>
+              <td><code>temperature-humidity-sensor</code></td>
+              <td>周期模拟温湿度与电量变化并自动上报</td>
+              <td><code>./build/samples/gb_sample_temperature_sensor</code></td>
+            </tr>
+            <tr>
+              <td><code>gb_sample_curtain</code></td>
+              <td><code>electric-curtain</code></td>
+              <td>开/关/暂停/点动、位置百分比、运行时间与限位模拟，以及过热保护事件</td>
+              <td><code>./build/samples/gb_sample_curtain</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="docs">
+      <div class="section-head">
+        <h2>文档与资源</h2>
+        <p>仓库文档与标准规范参考。</p>
+      </div>
+      <div class="link-grid">
+        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/README.md" rel="noopener noreferrer">
+          <strong>README.md</strong>
+          <span>功能总览、构建选项、示例运行参数与集成示例</span>
+        </a>
+        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">
+          <strong>doc/DESIGN.md</strong>
+          <span>模块划分、协议分层、状态机、TLV 约定与测试说明</span>
+        </a>
+        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">
+          <strong>doc/PORTING.md</strong>
+          <span>平台适配、ESP32 / RTOS / MCU 集成、内存与裁剪建议</span>
+        </a>
+        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/AGENTS.md" rel="noopener noreferrer">
+          <strong>AGENTS.md</strong>
+          <span>仓库约束、物模型生成流程与协议实现要点（避坑清单）</span>
+        </a>
+        <a class="link-card" href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">
+          <strong>GitHub · gb-core</strong>
+          <span>源码、Issues 与 Releases</span>
+        </a>
+        <a class="link-card" href="qrcode.html">
+          <strong>配网二维码页面</strong>
+          <span><code>qrcode.html?data=...</code> 在浏览器本地生成 SVG 二维码</span>
+        </a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div>
+      <strong>gb-core</strong> · GB/T 46456 第 1 部分设备端协议栈 · C99
+    </div>
+    <div class="footer-links">
+      <a href="#top">回到顶部</a>
+      <a href="qrcode.html">配网二维码</a>
+      <a href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">GitHub</a>
+      <span>由 GitHub Actions 自动部署，页面不加载第三方资源</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

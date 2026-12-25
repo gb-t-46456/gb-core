@@ -10,149 +10,151 @@
 #include "product/definition/S_2_DimmerLight/actions/A_2_2_DevIdentify.h"
 #include "product/iid/IID.h"
 
-Service * S_2_DimmerLight(void)
+GbService * S_2_DimmerLight(void)
 {
-    Service *thiz = NULL;
+    GbService *thiz = NULL;
 
     do
     {
-        thiz = Service_NewInstance(IID_2_DimmerLight, "gb-t-46456", "dimmer-light", 0x000007D1, NULL);
+        thiz = GbService_NewInstance(IID_2_DimmerLight, "gb-t-46456", "dimmer-light", 0x000007D1, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:dimmer-light:000007d1:gb:dimming-lighting:1");
+        GbService_SetDescription(thiz, "Dimmable light");
 
-        Property *prop_1 = P_2_1_LightOnOff();
+        GbProperty *prop_1 = P_2_1_LightOnOff();
         if (prop_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_1)))
+        if (GbList_AddTail(&thiz->properties, prop_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_2 = P_2_2_Brightness();
+        GbProperty *prop_2 = P_2_2_Brightness();
         if (prop_2 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_2)))
+        if (GbList_AddTail(&thiz->properties, prop_2) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_3 = P_2_3_LightOnGradientTime();
+        GbProperty *prop_3 = P_2_3_LightOnGradientTime();
         if (prop_3 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_3)))
+        if (GbList_AddTail(&thiz->properties, prop_3) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_4 = P_2_4_LightOffGradientTime();
+        GbProperty *prop_4 = P_2_4_LightOffGradientTime();
         if (prop_4 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_4)))
+        if (GbList_AddTail(&thiz->properties, prop_4) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_5 = P_2_5_TransTime();
+        GbProperty *prop_5 = P_2_5_TransTime();
         if (prop_5 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_5)))
+        if (GbList_AddTail(&thiz->properties, prop_5) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_6 = P_2_6_DefaultPowerOnStatus();
+        GbProperty *prop_6 = P_2_6_DefaultPowerOnStatus();
         if (prop_6 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_6)))
+        if (GbList_AddTail(&thiz->properties, prop_6) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_7 = P_2_7_WallSwitchEnabled();
+        GbProperty *prop_7 = P_2_7_WallSwitchEnabled();
         if (prop_7 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_7)))
+        if (GbList_AddTail(&thiz->properties, prop_7) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_1 = A_2_1_Toggle();
+        GbAction *act_1 = A_2_1_Toggle();
         if (act_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_1)))
+        if (GbList_AddTail(&thiz->actions, act_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_2 = A_2_2_DevIdentify();
+        GbAction *act_2 = A_2_2_DevIdentify();
         if (act_2 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_2)))
+        if (GbList_AddTail(&thiz->actions, act_2) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }

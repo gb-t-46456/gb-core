@@ -2,29 +2,31 @@
 #include "product/definition/S_6_ChildLock/properties/P_6_1_ChildLockStatus.h"
 #include "product/iid/IID.h"
 
-Service * S_6_ChildLock(void)
+GbService * S_6_ChildLock(void)
 {
-    Service *thiz = NULL;
+    GbService *thiz = NULL;
 
     do
     {
-        thiz = Service_NewInstance(IID_6_ChildLock, "gb-t-46456", "child-lock", 0x00000002, NULL);
+        thiz = GbService_NewInstance(IID_6_ChildLock, "gb-t-46456", "child-lock", 0x00000002, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:child-lock:00000002:gb:smart-socket:1");
+        GbService_SetDescription(thiz, "Child lock");
 
-        Property *prop_1 = P_6_1_ChildLockStatus();
+        GbProperty *prop_1 = P_6_1_ChildLockStatus();
         if (prop_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_1)))
+        if (GbList_AddTail(&thiz->properties, prop_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }

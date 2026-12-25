@@ -3,44 +3,46 @@
 #include "product/definition/S_2_OnOff/actions/A_2_1_Toggle.h"
 #include "product/iid/IID.h"
 
-Service * S_2_OnOff(void)
+GbService * S_2_OnOff(void)
 {
-    Service *thiz = NULL;
+    GbService *thiz = NULL;
 
     do
     {
-        thiz = Service_NewInstance(IID_2_OnOff, "gb-t-46456", "on-off", 0x00000001, NULL);
+        thiz = GbService_NewInstance(IID_2_OnOff, "gb-t-46456", "on-off", 0x00000001, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:on-off:00000001:gb:smart-socket:1");
+        GbService_SetDescription(thiz, "On-off");
 
-        Property *prop_1 = P_2_1_On();
+        GbProperty *prop_1 = P_2_1_On();
         if (prop_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_1)))
+        if (GbList_AddTail(&thiz->properties, prop_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_1 = A_2_1_Toggle();
+        GbAction *act_1 = A_2_1_Toggle();
         if (act_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_1)))
+        if (GbList_AddTail(&thiz->actions, act_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }

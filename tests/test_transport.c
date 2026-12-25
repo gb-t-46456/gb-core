@@ -1,7 +1,7 @@
 #include "test_util.h"
 
-#include "gbcore/gb_session.h"
-#include "gbcore/gb_transport.h"
+#include "gbcore/stack/transport/gb_session.h"
+#include "gbcore/stack/transport/gb_transport.h"
 
 #include <stdlib.h>
 

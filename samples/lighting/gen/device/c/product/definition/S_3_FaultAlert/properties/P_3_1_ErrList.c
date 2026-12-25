@@ -1,177 +1,179 @@
 #include "P_3_1_ErrList.h"
 #include "product/iid/IID.h"
-#include <tinycore/json_value.h>
-#include <tinyspec/typedef/device/property/constraint/value_range.h>
-#include <tinyspec/typedef/device/property/constraint/value_list.h>
+#include <gbcore/base/json/gb_json_value.h>
+#include <gbcore/model/device/gb_value_range.h>
+#include <gbcore/model/device/gb_value_list.h>
 
-Property * P_3_1_ErrList(void)
+GbProperty * P_3_1_ErrList(void)
 {
-    Property *thiz = NULL;
+    GbProperty *thiz = NULL;
 
     do
     {
-        thiz = Property_NewInstance(IID_3_1_ErrList, "gb-t-46456", "err-list", 0x00004A46, NULL, FORMAT_BITMASK16, ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_3_1_ErrList, "gb-t-46456", "err-list", 0x00004A46, NULL, GB_MODEL_FORMAT_BITMASK16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:err-list:00004a46:gb:dimming-lighting:1");
+        GbProperty_SetDescription(thiz, "Fault list");
 
-        thiz->valueList = ValueList_New();
+        thiz->valueList = GbValueList_New();
         if (thiz->valueList == NULL)
         {
-            Property_Delete(thiz);
+            GbProperty_Delete(thiz);
             thiz = NULL;
             break;
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(0);
+            GbJsonValue *value = GbJsonValue_NewInteger(0);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Overvoltage", true, 0u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(1);
+            GbJsonValue *value = GbJsonValue_NewInteger(1);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Overcurrent", true, 1u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(2);
+            GbJsonValue *value = GbJsonValue_NewInteger(2);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Undervoltage", true, 2u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(3);
+            GbJsonValue *value = GbJsonValue_NewInteger(3);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Undercurrent", true, 3u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(4);
+            GbJsonValue *value = GbJsonValue_NewInteger(4);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Overload", true, 4u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(5);
+            GbJsonValue *value = GbJsonValue_NewInteger(5);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Light source open circuit", true, 5u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(6);
+            GbJsonValue *value = GbJsonValue_NewInteger(6);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Light source short circuit", true, 6u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(7);
+            GbJsonValue *value = GbJsonValue_NewInteger(7);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Overtemperature", true, 7u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(8);
+            GbJsonValue *value = GbJsonValue_NewInteger(8);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Internal communication fault", true, 8u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
         {
-            JsonValue *value = JsonValue_NewInteger(15);
+            GbJsonValue *value = GbJsonValue_NewInteger(15);
 
-            /* ValueList_Put 深拷贝入参；原值由本函数负责释放 */
-            if (value == NULL || RET_FAILED(ValueList_Put(thiz->valueList, value)))
+            /* GbValueList_PutEx 深拷贝入参；原值由本函数负责释放 */
+            if (value == NULL || GB_RET_FAILED(GbValueList_PutEx(thiz->valueList, value, "Other fault", true, 15u)))
             {
-                JsonValue_Delete(value);
-                Property_Delete(thiz);
+                GbJsonValue_Delete(value);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }
 
-            JsonValue_Delete(value);
+            GbJsonValue_Delete(value);
         }
 
     } while (false);

@@ -16,239 +16,241 @@
 #include "product/definition/S_2_Curtain/actions/A_2_4_JogControl.h"
 #include "product/iid/IID.h"
 
-Service * S_2_Curtain(void)
+GbService * S_2_Curtain(void)
 {
-    Service *thiz = NULL;
+    GbService *thiz = NULL;
 
     do
     {
-        thiz = Service_NewInstance(IID_2_Curtain, "gb-t-46456", "curtain", 0x00000700, NULL);
+        thiz = GbService_NewInstance(IID_2_Curtain, "gb-t-46456", "curtain", 0x00000700, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:curtain:00000700:gb:electric-curtain:1");
+        GbService_SetDescription(thiz, "Curtain");
 
-        Property *prop_1 = P_2_1_WorkStatus();
+        GbProperty *prop_1 = P_2_1_WorkStatus();
         if (prop_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_1)))
+        if (GbList_AddTail(&thiz->properties, prop_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_2 = P_2_2_MotorControl();
+        GbProperty *prop_2 = P_2_2_MotorControl();
         if (prop_2 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_2)))
+        if (GbList_AddTail(&thiz->properties, prop_2) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_3 = P_2_3_CurtainSpeed();
+        GbProperty *prop_3 = P_2_3_CurtainSpeed();
         if (prop_3 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_3)))
+        if (GbList_AddTail(&thiz->properties, prop_3) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_4 = P_2_4_CurtainSpeedValue();
+        GbProperty *prop_4 = P_2_4_CurtainSpeedValue();
         if (prop_4 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_4)))
+        if (GbList_AddTail(&thiz->properties, prop_4) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_5 = P_2_5_MotorReverse();
+        GbProperty *prop_5 = P_2_5_MotorReverse();
         if (prop_5 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_5)))
+        if (GbList_AddTail(&thiz->properties, prop_5) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_6 = P_2_6_ManualMode();
+        GbProperty *prop_6 = P_2_6_ManualMode();
         if (prop_6 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_6)))
+        if (GbList_AddTail(&thiz->properties, prop_6) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_7 = P_2_7_CurrentPosition();
+        GbProperty *prop_7 = P_2_7_CurrentPosition();
         if (prop_7 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_7)))
+        if (GbList_AddTail(&thiz->properties, prop_7) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_8 = P_2_8_TargetPosition();
+        GbProperty *prop_8 = P_2_8_TargetPosition();
         if (prop_8 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_8)))
+        if (GbList_AddTail(&thiz->properties, prop_8) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_9 = P_2_9_JogDirection();
+        GbProperty *prop_9 = P_2_9_JogDirection();
         if (prop_9 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_9)))
+        if (GbList_AddTail(&thiz->properties, prop_9) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_10 = P_2_10_TravelTime();
+        GbProperty *prop_10 = P_2_10_TravelTime();
         if (prop_10 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_10)))
+        if (GbList_AddTail(&thiz->properties, prop_10) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_11 = P_2_11_Angle();
+        GbProperty *prop_11 = P_2_11_Angle();
         if (prop_11 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_11)))
+        if (GbList_AddTail(&thiz->properties, prop_11) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_1 = A_2_1_CurtainControl();
+        GbAction *act_1 = A_2_1_CurtainControl();
         if (act_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_1)))
+        if (GbList_AddTail(&thiz->actions, act_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_2 = A_2_2_ClearTravel();
+        GbAction *act_2 = A_2_2_ClearTravel();
         if (act_2 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_2)))
+        if (GbList_AddTail(&thiz->actions, act_2) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_3 = A_2_3_AdjustTravel();
+        GbAction *act_3 = A_2_3_AdjustTravel();
         if (act_3 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_3)))
+        if (GbList_AddTail(&thiz->actions, act_3) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Action *act_4 = A_2_4_JogControl();
+        GbAction *act_4 = A_2_4_JogControl();
         if (act_4 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->actions, act_4)))
+        if (GbList_AddTail(&thiz->actions, act_4) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }

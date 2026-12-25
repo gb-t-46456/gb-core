@@ -1,7 +1,7 @@
 #include "S_2_Curtain_doGet.h"
 #include "product/iid/IID.h"
-#include <tinyspec/typedef/product/product.h>
-#include <tinyspec/typedef/status/iot_status.h>
+#include <gbcore/model/product/gb_product.h>
+#include <gbcore/model/device/gb_status.h>
 
 #include "properties/P_2_1_WorkStatus_doGet.h"
 #include "properties/P_2_3_CurtainSpeed_doGet.h"
@@ -13,7 +13,7 @@
 #include "properties/P_2_10_TravelTime_doGet.h"
 #include "properties/P_2_11_Angle_doGet.h"
 
-void S_2_Curtain_doGet(PropertyOperation *o, Product *product)
+void S_2_Curtain_doGet(GbPropertyOperation *o, GbProduct *product)
 {
     switch (o->pid.iid)
     {
@@ -54,7 +54,7 @@ void S_2_Curtain_doGet(PropertyOperation *o, Product *product)
             break;
 
         default:
-            o->status = IOT_STATUS_PROPERTY_NOT_FOUND;
+            o->status = GB_MODEL_STATUS_PROPERTY_NOT_FOUND;
             break;
     }
 }

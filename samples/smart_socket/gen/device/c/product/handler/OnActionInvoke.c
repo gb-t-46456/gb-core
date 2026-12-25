@@ -1,19 +1,19 @@
-#include <tinycore/tiny_log.h>
-#include <tinyspec/typedef/product/product.h>
-#include <tinyspec/typedef/status/iot_status.h>
+#include <gbcore/base/log/gb_log.h>
+#include <gbcore/model/product/gb_product.h>
+#include <gbcore/model/device/gb_status.h>
 #include "product/iid/IID.h"
 #include "S_2_OnOff/S_2_OnOff_doInvoke.h"
 
-void OnActionInvoke(ActionOperation *o, void *product)
+void OnActionInvoke(GbActionOperation *o, void *product)
 {
     switch (o->aid.siid)
     {
         case IID_2_OnOff:
-            S_2_OnOff_doInvoke(o, (Product *) product);
+            S_2_OnOff_doInvoke(o, (GbProduct *) product);
             break;
 
         default:
-            o->status = IOT_STATUS_SERVICE_NOT_FOUND;
+            o->status = GB_MODEL_STATUS_SERVICE_NOT_FOUND;
             break;
     }
 }

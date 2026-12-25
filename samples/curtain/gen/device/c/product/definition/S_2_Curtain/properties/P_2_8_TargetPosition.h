@@ -1,12 +1,12 @@
 #ifndef __P_2_8_TARGETPOSITION_H__
 #define __P_2_8_TARGETPOSITION_H__
 
-#include <tinyspec/typedef/device/property.h>
+#include <gbcore/model/device/gb_property.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-Property * P_2_8_TargetPosition(void);
+GbProperty * P_2_8_TargetPosition(void);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __P_2_8_TARGETPOSITION_H__ */

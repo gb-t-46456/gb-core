@@ -10,7 +10,7 @@ if command -v python3 >/dev/null 2>&1; then
 elif command -v python >/dev/null 2>&1; then
     PYTHON=python
 else
-    echo "gen.sh: Python 3 is required to generate gb_model.c/.h" >&2
+    echo "gen.sh: Python 3 is required to run gb-device-generator" >&2
     exit 1
 fi
 

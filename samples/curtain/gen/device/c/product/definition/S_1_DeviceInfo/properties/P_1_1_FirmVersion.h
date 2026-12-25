@@ -1,12 +1,12 @@
 #ifndef __P_1_1_FIRMVERSION_H__
 #define __P_1_1_FIRMVERSION_H__
 
-#include <tinyspec/typedef/device/property.h>
+#include <gbcore/model/device/gb_property.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-Property * P_1_1_FirmVersion(void);
+GbProperty * P_1_1_FirmVersion(void);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __P_1_1_FIRMVERSION_H__ */

@@ -1,7 +1,7 @@
 /* Handwritten device behavior for the generated lighting product contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_device.h"
+#include "gbcore/stack/device/gb_device.h"
 #include "impl/product_impl.h"
 
 #include <stdio.h>

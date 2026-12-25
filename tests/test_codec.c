@@ -1,8 +1,9 @@
 #include "test_util.h"
 
-#include "gbcore/gb_codec.h"
-#include "gbcore/gb_model.h"
-#include "gbcore/gb_qr.h"
+#include "gbcore/stack/codec/gb_codec.h"
+#include <gbcore/model/gb_model.h>
+#include "gb_runtime.h"
+#include "gbcore/stack/qr/gb_qr.h"
 
 #include <stdlib.h>
 
@@ -374,52 +375,100 @@ static void test_qr(void)
     CHECK(!gb_qr_validate_host("a?b"));
 }
 
-static const int64_t k_range_0_100_step2[] = { 0, 100, 2 };
+#define CODEC_DEVICE_URN \
+    "urn:gb-t-46456:device:dimming-lighting:00000000:gb:dimming-lighting:1"
+#define CODEC_POWER_URN "urn:gb-t-46456:property:power:0001:gb:power:1"
+#define CODEC_BRIGHTNESS_URN "urn:gb-t-46456:property:brightness:0002:gb:brightness:1"
+#define CODEC_NAME_URN "urn:gb-t-46456:property:name:0003:gb:name:1"
 
-static const gb_property_def k_props[] = {
-    {
-        .iid = 1, .service_iid = 1,
-        .type_urn = "urn:gb-t-46456:property:power:0001:gb:power:1",
-        .description_zh = "开关", .access = GB_ACCESS_READ | GB_ACCESS_WRITE,
-        .format = GB_FORMAT_BOOL, .max_length = -1
-    },
-    {
-        .iid = 2, .service_iid = 1,
-        .type_urn = "urn:gb-t-46456:property:brightness:0002:gb:brightness:1",
-        .description_zh = "亮度", .access = GB_ACCESS_READ | GB_ACCESS_WRITE,
-        .format = GB_FORMAT_UINT8,
-        .value_range = k_range_0_100_step2, .value_range_count = 3,
-        .max_length = -1
-    },
-    {
-        .iid = 3, .service_iid = 1,
-        .type_urn = "urn:gb-t-46456:property:name:0003:gb:name:1",
-        .description_zh = "名称", .access = GB_ACCESS_READ,
-        .format = GB_FORMAT_STRING, .max_length = 4
+static GbProperty *make_codec_property(uint16_t iid, const char *slug,
+                                       uint32_t uuid, GbFormat format,
+                                       GbAccess access, const char *description,
+                                       const char *type_urn, int max_length)
+{
+    GbProperty *property = GbProperty_NewInstance(
+        iid, "gb-t-46456", slug, uuid, "gb", format, access, NULL);
+    if (!property) return NULL;
+    GbProperty_SetTypeUrn(property, type_urn);
+    GbProperty_SetDescription(property, description);
+    if (max_length > 0) property->maxLength = (uint16_t)max_length;
+    return property;
+}
+
+static bool add_codec_property(GbService *service, GbProperty *property)
+{
+    if (!property) return false;
+    if (GbList_AddTail(&service->properties, property) == NULL) {
+        GbProperty_Delete(property);
+        return false;
     }
-};
+    return true;
+}
 
-static const gb_service_def k_services[] = {
-    {
-        .iid = 1,
-        .type_urn = "urn:gb-t-46456:service:light:0001:gb:light:1",
-        .description_zh = "灯", .properties = k_props,
-        .property_count = sizeof(k_props) / sizeof(k_props[0])
+static GbProduct *make_codec_product(void)
+{
+    GbProduct *product = GbProduct_New();
+    if (!product) return NULL;
+    GbProduct_SetTypeUrn(product, CODEC_DEVICE_URN);
+    GbProduct_SetDescription(product, "调光灯");
+
+    GbService *service = GbService_NewInstance(1, "gb-t-46456", "light",
+                                               0x0001, "gb");
+    if (!service) goto fail;
+    GbService_SetTypeUrn(service, "urn:gb-t-46456:service:light:0001:gb:light:1");
+    GbService_SetDescription(service, "灯");
+    if (GbList_AddTail(&product->device.services, service) == NULL) {
+        GbService_Delete(service);
+        goto fail;
     }
-};
 
-static const gb_model_def k_model = {
-    .type_urn = "urn:gb-t-46456:device:dimming-lighting:00000000:gb:dimming-lighting:1",
-    .description_zh = "调光灯",
-    .services = k_services,
-    .service_count = 1
-};
+    GbProperty *power = make_codec_property(
+        1, "power", 0x0001, GB_MODEL_FORMAT_BOOL,
+        GB_ACCESS_READ | GB_ACCESS_WRITE, "开关", CODEC_POWER_URN, -1);
+    if (!add_codec_property(service, power)) goto fail;
+
+    GbProperty *brightness = make_codec_property(
+        2, "brightness", 0x0002, GB_MODEL_FORMAT_UINT8,
+        GB_ACCESS_READ | GB_ACCESS_WRITE, "亮度", CODEC_BRIGHTNESS_URN, -1);
+    if (!add_codec_property(service, brightness)) goto fail;
+    {
+        GbJsonValue *min = GbJsonValue_NewInteger(0);
+        GbJsonValue *max = GbJsonValue_NewInteger(100);
+        GbJsonValue *step = GbJsonValue_NewInteger(2);
+        if (!min || !max || !step) {
+            if (min) GbJsonValue_Delete(min);
+            if (max) GbJsonValue_Delete(max);
+            if (step) GbJsonValue_Delete(step);
+            goto fail;
+        }
+        brightness->valueRange = GbValueRange_New(min, max, step);
+        GbJsonValue_Delete(min);
+        GbJsonValue_Delete(max);
+        GbJsonValue_Delete(step);
+        if (!brightness->valueRange) goto fail;
+    }
+
+    GbProperty *name = make_codec_property(
+        3, "name", 0x0003, GB_MODEL_FORMAT_STRING, GB_ACCESS_READ,
+        "名称", CODEC_NAME_URN, 4);
+    if (!add_codec_property(service, name)) goto fail;
+
+    return product;
+
+fail:
+    GbProduct_Delete(product);
+    return NULL;
+}
 
 static void test_model_helpers(void)
 {
+    GbProduct *product = make_codec_product();
+    CHECK(product != NULL);
+    if (!product) return;
+
     gb_device_type_info info;
     memset(&info, 0, sizeof(info));
-    CHECK(gb_device_type_parse(k_model.type_urn, &info));
+    CHECK(gb_device_type_parse(product->type_urn, &info));
     CHECK_STR_EQ(info.slug, "dimming-lighting");
     CHECK_STR_EQ(info.category_id, "00");
     uint8_t model_id[11];
@@ -434,10 +483,10 @@ static void test_model_helpers(void)
     CHECK(!gb_device_type_parse("not-a-urn", &info));
 
     char name[64];
-    gb_naming_name(k_props[0].type_urn, name, sizeof(name));
+    gb_naming_name(CODEC_POWER_URN, name, sizeof(name));
     CHECK_STR_EQ(name, "power");
     uint16_t code = 0;
-    CHECK(gb_naming_type_code(k_props[1].type_urn, &code));
+    CHECK(gb_naming_type_code(CODEC_BRIGHTNESS_URN, &code));
     CHECK_INT_EQ(code, 0x0002);
     gb_naming_camel_case("set-brightness level", name, sizeof(name));
     CHECK_STR_EQ(name, "setBrightnessLevel");
@@ -450,31 +499,39 @@ static void test_model_helpers(void)
     CHECK(!gb_urn_suffix_equal("urn:gb-t-46456:property:power:0001",
                                "urn:gb-t-46456:property:switch:0001"));
 
-    gb_model_instance instance;
-    CHECK(gb_model_instance_init(&k_model, &instance));
-    CHECK_INT_EQ(gb_model_property_count(&k_model), 3);
-    const gb_property_def *p = gb_model_find_property(&k_model, 1, 2);
+    gb_runtime_model model;
+    bool model_ok = gb_runtime_model_build(product, &model);
+    CHECK(model_ok);
+    if (!model_ok) {
+        GbProduct_Delete(product);
+        return;
+    }
+    gb_runtime_store instance;
+    memset(&instance, 0, sizeof(instance));
+    CHECK(gb_runtime_store_init(&model, &instance));
+    CHECK_INT_EQ(gb_runtime_property_count(&model), 3);
+    const gb_runtime_property *p = gb_runtime_find_property(&model, 1, 2);
     CHECK(p != NULL && p->iid == 2);
-    CHECK(gb_model_find_property(&k_model, 1, 9) == NULL);
-    CHECK_INT_EQ(gb_model_find_property_index(&k_model, 1, 3), 2);
+    CHECK(gb_runtime_find_property(&model, 1, 9) == NULL);
+    CHECK_INT_EQ(gb_runtime_find_property_index(&model, 1, 3), 2);
 
-    const gb_value *dv = gb_model_property_value_const(&instance, 1, 1);
+    const gb_value *dv = gb_runtime_property_value_const(&instance, 1, 1);
     uint64_t u = 99;
     CHECK(dv && gb_value_as_u64(dv, &u));
     CHECK_INT_EQ(u, 0);
-    const gb_value *s = gb_model_property_value_const(&instance, 1, 3);
+    const gb_value *s = gb_runtime_property_value_const(&instance, 1, 3);
     CHECK(s && s->type == GB_VALUE_STRING && s->as.bytes.len == 0);
 
     gb_value *v50 = gb_value_new_unsigned(50);
     gb_value *v51 = gb_value_new_unsigned(51);
     gb_value *v101 = gb_value_new_unsigned(101);
-    CHECK(gb_model_validate_property_value(p, v50));
-    CHECK(!gb_model_validate_property_value(p, v51));
-    CHECK(!gb_model_validate_property_value(p, v101));
-    CHECK(gb_model_set_property_value(&instance, 1, 2, v50, true));
-    CHECK(!gb_model_set_property_value(&instance, 1, 3, v50, true)); /* read-only */
-    CHECK(!gb_model_set_property_value(&instance, 1, 2, v51, true));
-    CHECK_INT_EQ(gb_model_property_value_const(&instance, 1, 2)->as.u, 50);
+    CHECK(gb_runtime_validate_property_value(p, v50));
+    CHECK(!gb_runtime_validate_property_value(p, v51));
+    CHECK(!gb_runtime_validate_property_value(p, v101));
+    CHECK(gb_runtime_set_property_value(&instance, 1, 2, v50, true));
+    CHECK(!gb_runtime_set_property_value(&instance, 1, 3, v50, true)); /* read-only */
+    CHECK(!gb_runtime_set_property_value(&instance, 1, 2, v51, true));
+    CHECK_INT_EQ(gb_runtime_property_value_const(&instance, 1, 2)->as.u, 50);
     gb_value_free(v50);
     gb_value_free(v51);
     gb_value_free(v101);
@@ -486,32 +543,34 @@ static void test_model_helpers(void)
     const uint8_t bad_step[] = { 51 };
     const uint8_t too_long[] = "hello";
     const uint8_t ok_name[] = "lamp";
-    CHECK_INT_EQ(gb_model_decode_wire_strict(p, five, 1, &out), 0);
+    CHECK_INT_EQ(gb_runtime_decode_wire_strict(p, five, 1, &out), 0);
     CHECK(out && out->type == GB_VALUE_UNSIGNED && out->as.u == 50);
     gb_value_free(out);
     out = NULL;
-    CHECK_INT_EQ(gb_model_decode_wire_strict(p, bad_step, 1, &out), 10);
+    CHECK_INT_EQ(gb_runtime_decode_wire_strict(p, bad_step, 1, &out), 10);
     CHECK(out == NULL);
-    CHECK_INT_EQ(gb_model_decode_wire_strict(p, five, 2, &out), 2);
-    const gb_property_def *sp = gb_model_find_property(&k_model, 1, 3);
-    CHECK_INT_EQ(gb_model_decode_wire_strict(sp, too_long, 5, &out), 2);
-    CHECK_INT_EQ(gb_model_decode_wire_strict(sp, ok_name, 4, &out), 0);
+    CHECK_INT_EQ(gb_runtime_decode_wire_strict(p, five, 2, &out), 2);
+    const gb_runtime_property *sp = gb_runtime_find_property(&model, 1, 3);
+    CHECK_INT_EQ(gb_runtime_decode_wire_strict(sp, too_long, 5, &out), 2);
+    CHECK_INT_EQ(gb_runtime_decode_wire_strict(sp, ok_name, 4, &out), 0);
     gb_value_free(out);
 
-    gb_property_override ov = { .service_iid = 1, .property_iid = 2, .value = NULL };
     gb_value *v42 = gb_value_new_unsigned(42);
-    ov.value = v42;
-    gb_model_instance custom;
-    CHECK(gb_model_instance_init_with_overrides(&k_model, &ov, 1, &custom));
-    CHECK_INT_EQ(gb_model_property_value_const(&custom, 1, 2)->as.u, 42);
-    gb_model_instance_reset_defaults(&custom);
-    CHECK_INT_EQ(gb_model_property_value_const(&custom, 1, 2)->as.u, 0);
-    gb_model_instance_free(&custom);
+    gb_runtime_override ov = {
+        .service_iid = 1, .property_iid = 2, .value = v42
+    };
+    gb_runtime_store custom;
+    memset(&custom, 0, sizeof(custom));
+    CHECK(gb_runtime_store_init_with_overrides(&model, &ov, 1, &custom));
+    CHECK_INT_EQ(gb_runtime_property_value_const(&custom, 1, 2)->as.u, 42);
+    gb_runtime_store_reset_defaults(&custom);
+    CHECK_INT_EQ(gb_runtime_property_value_const(&custom, 1, 2)->as.u, 0);
+    gb_runtime_store_free(&custom);
     gb_value_free(v42);
 
     gb_buf cbor;
     gb_buf_init(&cbor);
-    CHECK(gb_model_encode_cbor(&k_model, model_id, sizeof(model_id), &cbor));
+    CHECK(gb_runtime_encode_cbor(&model, model_id, sizeof(model_id), &cbor));
     CHECK(cbor.len > 16);
     CHECK_INT_EQ(cbor.data[0] >> 5, 5); /* top-level CBOR map */
     gb_value *model_value = NULL;
@@ -521,7 +580,10 @@ static void test_model_helpers(void)
     CHECK(gb_value_object_get(model_value, "4") != NULL);
     gb_value_free(model_value);
     gb_buf_free(&cbor);
-    gb_model_instance_free(&instance);
+
+    gb_runtime_store_free(&instance);
+    gb_runtime_model_free(&model);
+    GbProduct_Delete(product);
 }
 
 int main(void)

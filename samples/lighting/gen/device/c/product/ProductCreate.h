@@ -1,13 +1,13 @@
 #ifndef __ProductCreate_H__
 #define __ProductCreate_H__
 
-#include <tinycore/tiny_typedef.h>
-#include <tinyspec/typedef/product/product.h>
+#include <gbcore/base/gb_base.h>
+#include <gbcore/model/product/gb_product.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-Product * Product_Create(const char *serialNumber);
+GbProduct * GbProduct_Create(const char *serialNumber);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __ProductCreate_H__ */

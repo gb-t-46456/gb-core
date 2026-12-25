@@ -1,13 +1,13 @@
 #ifndef __S_3_FaultAlert_doSet_H__
 #define __S_3_FaultAlert_doSet_H__
 
-#include <tinyspec/typedef/operation/property_operation.h>
-#include <tinyspec/typedef/product/product.h>
+#include <gbcore/model/operation/gb_property_operation.h>
+#include <gbcore/model/product/gb_product.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-void S_3_FaultAlert_doSet(PropertyOperation *o, Product *product);
+void S_3_FaultAlert_doSet(GbPropertyOperation *o, GbProduct *product);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __S_3_FaultAlert_doSet_H__ */

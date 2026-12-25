@@ -1,21 +1,23 @@
 #include "A_2_4_JogControl.h"
 #include "product/iid/IID.h"
 
-Action * A_2_4_JogControl(void)
+GbAction * A_2_4_JogControl(void)
 {
-    Action *thiz = NULL;
+    GbAction *thiz = NULL;
 
     do
     {
-        thiz = Action_NewInstance(IID_2_4_JogControl, "gb-t-46456", "jog-control", 0x00003970, NULL);
+        thiz = GbAction_NewInstance(IID_2_4_JogControl, "gb-t-46456", "jog-control", 0x00003970, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbAction_SetTypeUrn(thiz, "urn:gb-t-46456:action:jog-control:00003970:gb:electric-curtain:1");
+        GbAction_SetDescription(thiz, "Jog control");
 
-        if (RET_FAILED(Action_InAddEx(thiz, IID_2_9_JogDirection, 0, 0)))
+        if (GB_RET_FAILED(GbAction_InAddEx(thiz, IID_2_9_JogDirection, 0, 0)))
         {
-            Action_Delete(thiz);
+            GbAction_Delete(thiz);
             thiz = NULL;
             break;
         }

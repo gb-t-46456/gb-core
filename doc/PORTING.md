@@ -1,10 +1,10 @@
 # 移植指南（RTOS / MCU / ESP32）
 
-`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与 `gb_platform` 适配层。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发适配。设备集成统一使用 `gbdevice`（把 `gb-device-generator` 生成的产品代码与 GB 协议栈绑定），它还会依赖 `tiny-spec` 与 `tiny-core`，但不依赖 `gbudp` 或操作系统 API。
+`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与本仓库内置的 `src/base/`、`src/model/`、`src/stack/` 源码；OS 相关能力只通过 `gb_platform` 适配层访问。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发适配。设备集成统一使用 `gbdevice`（把 `gb-device-generator` 生成的 `GbProduct` 产品代码与 GB 协议栈绑定），它不依赖 `gbudp` 或操作系统 API，也不需要任何外部子模块。
 
 ## 1. 平台适配层
 
-公开接口见 `include/gbcore/gb_platform.h`：
+公开接口见 `include/gbcore/stack/platform/gb_platform.h`：
 
 ```c
 void gb_platform_random(uint8_t *buffer, size_t length);
@@ -13,7 +13,7 @@ uint64_t gb_platform_wall_seconds(void);
 void gb_platform_sleep_ms(uint32_t milliseconds);
 ```
 
-`src/platform/gb_platform.c` 按下列条件选择实现：
+`src/stack/platform/gb_platform.c` 按下列条件选择实现：
 
 1. **`GB_PLATFORM_USER`**（优先级最高）：应用实现 `gb_port_random_bytes()` 与 `gb_port_monotonic_ms()`；`gb_platform_wall_seconds()` 默认使用 C 标准库 `time(NULL)`（需要 RTC 时可在应用中自行覆盖或保证 `time()` 可用），`gb_platform_sleep_ms()` 通过忙等单调时钟实现（MCU 上通常不需要调用，或可自行替换）。
 2. **`ESP_PLATFORM` / `ESP32`**：使用 ESP-IDF 的 `esp_random()`、`esp_timer_get_time()`、`time()` 与 FreeRTOS `vTaskDelay()`，无需额外配置。
@@ -31,7 +31,7 @@ void gb_platform_sleep_ms(uint32_t milliseconds);
 编译时定义 `GB_PLATFORM_USER`，并在应用中提供钩子：
 
 ```c
-#include "gbcore/gb_platform.h"
+#include "gbcore/stack/platform/gb_platform.h"
 
 void gb_port_random_bytes(uint8_t *buffer, size_t length)
 {
@@ -52,7 +52,12 @@ target_compile_definitions(my_device PRIVATE GB_PLATFORM_USER)
 
 ### ESP-IDF
 
-ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中把 `src/*.c` 加入 `SRCS`，把 `include` 加入 `INCLUDE_DIRS`，同时加入 tiny-core 的源码与头文件；设备集成还需要加入 tiny-spec 的源码/头文件以及 `src/device/gb_device.c` 和对应 `samples/<name>/gen/` 生成源码。也可以先用 CMake 交叉编译为静态库再链接进固件。
+ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中：
+
+- 头文件路径加入 `include`（公共头文件位于 `include/gbcore/` 下的 base / model / stack 命名空间，内部子目录与 `src/` 一一对应）；
+- `gbcore` 源码加入 `src/base/`、`src/model/` 与 `src/stack/`（不含 `src/stack/device/gb_device.c` 与 `src/stack/platform/gb_udp.c`）；
+- 设备集成再加入 `src/stack/device/gb_device.c` 与对应 `samples/<name>/gen/device/c/` 生成源码（含 `product/definition/`、`product/handler/`、`impl/` 与 `ProductCreate.c`）；
+- 或者先用 CMake 交叉编译为静态库再链接进固件。
 
 目标平台默认 `GB_BUILD_UDP=ON`，但 ESP-IDF/lwIP 环境通常关闭：
 
@@ -61,11 +66,9 @@ set(GB_BUILD_UDP OFF CACHE BOOL "" FORCE)
 set(GB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GB_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
 set(GB_INSTALL OFF CACHE BOOL "" FORCE)
-set(GB_TINYCORE_DIR "/path/to/tiny-core")
-set(GB_TINYSPEC_DIR "/path/to/tiny-spec")
 ```
 
-`GB_BUILD_UDP=OFF` 时仍会构建 `gbcore`、`gbdevice`（及其 tiny-spec/tiny-core 依赖）与测试套件（含 `test_device`），不会构建示例可执行文件；新增核心/设备集成功能不得依赖 `gbudp`。设备集成始终使用生成设备代码 + `gbdevice`。
+`GB_BUILD_UDP=OFF` 时仍会构建 `gbcore`、`gbdevice` 与测试套件（含 `test_device`），不会构建示例可执行文件；新增核心/设备集成功能不得依赖 `gbudp`。设备集成始终使用生成设备代码 + `gbdevice`。
 
 `gbudp` 依赖 POSIX socket / Winsock；lwIP 或其他网络栈不要构建它。
 
@@ -95,11 +98,20 @@ static void send_to_peer(void *user, const gb_peer *to,
 gb_server_tick(server, gb_platform_monotonic_ms());
 ```
 
-设备入口统一通过 `gb_device_create()` 创建设备（协议栈 + 生成产品代码），再用 `gb_device_server()` 取得 server 指针：
+设备入口统一通过 `gb_device_create()` 创建设备（协议栈 + 生成 `GbProduct` 产品代码），再用 `gb_device_server()` 取得 server 指针。先用临时产品实例读取模型元数据初始化配置：
 
 ```c
+#include "gbcore/stack/device/gb_device.h"
+#include "product/ProductCreate.h"
+
+GbProduct *probe = GbProduct_Create("0000000000000000000000");
+if (!probe) { /* 处理失败 */ }
+gb_server_config config;
+gb_server_config_init_from_product(&config, probe, "My Device");
+GbProduct_Delete(probe);
+
 gb_device *device = gb_device_create(
-    &config, model, Product_Create, ctx, send_to_peer);
+    &config, GbProduct_Create, ctx, send_to_peer);
 gb_server *server = gb_device_server(device);
 ```
 
@@ -120,19 +132,19 @@ for (;;) {
 
 ## 3. 内存与资源
 
-- 本实现使用标准 C 堆分配（`malloc` / `calloc` / `realloc` / `free`，凭据解析使用 tiny-core 的 `tiny_malloc` 等）。移植时需提供足够堆空间，或按需裁剪功能。
+- 本实现使用标准 C 堆分配（`src/base/portable/gb_alloc.c` 的 `gb_calloc` / `gb_free` 封装 `malloc` / `calloc` / `realloc` / `free`，凭据 JSON 解析使用 `src/base/json/` 的内置 JSON 模块）。移植时需提供足够堆空间，或按需裁剪功能。
 - 每个服务端的对端上下文上限为 `GB_SERVER_MAX_PEERS`（默认 8），会话上限 `GB_SERVER_MAX_SESSIONS`（8），ACL 记录上限默认 32（可配置），动作处理器上限 16（`GB_SERVER_MAX_ACTION_HANDLERS`）。
 - 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
-- 物模型以静态常量结构体保存在 flash/rodata，运行时实例只为属性当前值分配 `gb_value`。
-- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成 C 源码随仓库保存；MCU 构建只需编译 `gb_model.c` 与 `gen/device/c/*.c`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。生成的 TinySpec 产品对象、属性和 JSON 操作会额外使用堆内存，资源紧张的设备应通过精简 `model.json`、调整接收缓冲与并发上限来控制内存；设备集成统一使用生成代码 + `gb_device`。
+- 生成的 `GbProduct` 产品树在设备创建时由 `GbProduct_Create()` 动态分配（每个服务/属性/动作/值列表/范围各占堆内存），`gb_server` 还会派生紧凑的运行时模型描述符与属性值存储；`gb_device_destroy()` 会一并释放。资源紧张的设备应通过精简 `model.json`、调整接收缓冲与并发上限来控制内存。
+- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成的 `gen/device/c/**` C 源码随仓库保存；MCU 构建只需编译 `src/base/`、`src/model/`、`src/stack/`（不含 `gb_udp.c`）、`src/stack/device/gb_device.c` 与对应 `samples/<name>/gen/device/c/**`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。设备集成统一使用生成代码 + `gb_device`。
 - 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的项目介绍页与二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbdevice` 均不依赖它们。
 
 ## 4. 凭据与 Attestation
 
 - 无凭据时可以不链接证书相关功能：`gb_server_config.credentials` 默认 `NULL`，设备仍可完成关联、会话与业务交互，Attestation 返回 `GB_ASSOC_CERT_NOT_FOUND`。
-- 有凭据时，主机侧可用 `gb_credentials_from_json_text()` 加载 JSON 或 `gb_credentials_from_pem_memory()` 从 PEM 构造；嵌入式设备建议在主机上解析/准备凭据后，将设备私钥标量、PEM 与长度前缀证书链以常量或安全存储方式写入设备，并自行填充 `gb_credentials` 所需字段（字段定义见 `include/gbcore/gb_crypto.h`）。
+- 有凭据时，主机侧可用 `gb_credentials_from_json_text()` 加载 JSON 或 `gb_credentials_from_pem_memory()` 从 PEM 构造；嵌入式设备建议在主机上解析/准备凭据后，将设备私钥标量、PEM 与长度前缀证书链以常量或安全存储方式写入设备，并自行填充 `gb_credentials` 所需字段（字段定义见 `include/gbcore/stack/crypto/gb_crypto.h`）。
 - 存储在设备上的私钥应放在受保护存储区（如 ESP32 NVS 加密分区 / eFuse / 外部安全芯片），不要把私钥硬编码在公开固件中。
-- 凭据 JSON 解析依赖 tiny-core 的 JSON 模块；如果设备端只使用静态凭据结构，可关闭 JSON 加载路径，但当前库仍会编译 `gb_credentials.c` 并链接 tiny-core。
+- 凭据 JSON 解析使用仓库内置的 `src/base/` JSON 模块；如果设备端只使用静态凭据结构，可以不调用 JSON 加载入口，但当前库仍会编译 `gb_credentials.c`，并包含内置 `src/base/` 模块。
 
 ## 5. 编译与集成检查清单
 
@@ -141,7 +153,7 @@ for (;;) {
 - [ ] 提供毫秒级单调时钟，并在主循环/定时任务中定期调用 `gb_server_tick()`。
 - [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
 - [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
-- [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认 `GB_TINYSPEC_DIR` 可找到 tiny-spec 或在 component 中包含其源码。
+- [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认固件工程包含 `src/base/`、`src/model/`、`src/stack/` 与生成的 `gen/device/c/**`。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
 - [ ] 设备入口只调用 `gb_device_create()` 并用 `gb_device_server()` 取得 server，退出时调用 `gb_device_destroy()`。
 - [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；同时验证 `gb_device_sync_properties()`、远端写/动作与本地 `gb_device_notify_property()` 上报。

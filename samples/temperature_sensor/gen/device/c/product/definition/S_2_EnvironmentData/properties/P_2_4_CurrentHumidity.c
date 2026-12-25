@@ -1,39 +1,41 @@
 #include "P_2_4_CurrentHumidity.h"
 #include "product/iid/IID.h"
-#include <tinycore/json_value.h>
-#include <tinyspec/typedef/device/property/constraint/value_range.h>
-#include <tinyspec/typedef/device/property/constraint/value_list.h>
+#include <gbcore/base/json/gb_json_value.h>
+#include <gbcore/model/device/gb_value_range.h>
+#include <gbcore/model/device/gb_value_list.h>
 
-Property * P_2_4_CurrentHumidity(void)
+GbProperty * P_2_4_CurrentHumidity(void)
 {
-    Property *thiz = NULL;
+    GbProperty *thiz = NULL;
 
     do
     {
-        thiz = Property_NewInstance(IID_2_4_CurrentHumidity, "gb-t-46456", "current-humidity", 0x00000069, NULL, FORMAT_SCALED16, ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_4_CurrentHumidity, "gb-t-46456", "current-humidity", 0x00000069, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:current-humidity:00000069:gb:temperature-humidity-sensor:1");
+        GbProperty_SetDescription(thiz, "Current humidity");
 
-        Property_SetScale(thiz, 1.0);
+        GbProperty_SetScale(thiz, 1.0);
 
-        Property_SetUnit(thiz, "%");
+        GbProperty_SetUnit(thiz, "%");
 
         {
-            JsonValue *min = JsonValue_NewInteger(0);
-            JsonValue *max = JsonValue_NewInteger(100);
-            JsonValue *step = JsonValue_NewInteger(1);
+            GbJsonValue *min = GbJsonValue_NewInteger(0);
+            GbJsonValue *max = GbJsonValue_NewInteger(100);
+            GbJsonValue *step = GbJsonValue_NewInteger(1);
 
             /* ValueRange_New 深拷贝入参；原值由本函数负责释放 */
-            thiz->valueRange = ValueRange_New(min, max, step);
-            JsonValue_Delete(min);
-            JsonValue_Delete(max);
-            JsonValue_Delete(step);
+            thiz->valueRange = GbValueRange_New(min, max, step);
+            GbJsonValue_Delete(min);
+            GbJsonValue_Delete(max);
+            GbJsonValue_Delete(step);
 
             if (thiz->valueRange == NULL)
             {
-                Property_Delete(thiz);
+                GbProperty_Delete(thiz);
                 thiz = NULL;
                 break;
             }

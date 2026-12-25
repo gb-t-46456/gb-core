@@ -1,17 +1,19 @@
 #include "A_2_1_Toggle.h"
 #include "product/iid/IID.h"
 
-Action * A_2_1_Toggle(void)
+GbAction * A_2_1_Toggle(void)
 {
-    Action *thiz = NULL;
+    GbAction *thiz = NULL;
 
     do
     {
-        thiz = Action_NewInstance(IID_2_1_Toggle, "gb-t-46456", "toggle", 0x00000068, NULL);
+        thiz = GbAction_NewInstance(IID_2_1_Toggle, "gb-t-46456", "toggle", 0x00000068, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbAction_SetTypeUrn(thiz, "urn:gb-t-46456:action:toggle:00000068:gb:dimming-lighting:1");
+        GbAction_SetDescription(thiz, "On-off state toggle");
 
     } while (false);
 

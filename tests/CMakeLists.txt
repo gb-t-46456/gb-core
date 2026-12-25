@@ -23,7 +23,8 @@ foreach(test_name codec crypto transport stack)
     )
     target_include_directories(${target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../src/crypto"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/stack/crypto"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../src/stack/support"
     )
     target_link_libraries(${target} PRIVATE gbcore)
     if(NOT MSVC)
@@ -45,16 +46,14 @@ endforeach()
 file(GLOB_RECURSE GB_TEST_DEVICE_GEN_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/../samples/lighting/gen/device/c/*.c")
 add_library(gb_test_device_gen STATIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/../samples/lighting/gen/gb_model.c"
     ${GB_TEST_DEVICE_GEN_SOURCES})
 set_target_properties(gb_test_device_gen PROPERTIES
     C_STANDARD 99
     C_STANDARD_REQUIRED ON
     C_EXTENSIONS ON)
 target_include_directories(gb_test_device_gen PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/../samples/lighting/gen"
     "${CMAKE_CURRENT_SOURCE_DIR}/../samples/lighting/gen/device/c")
-target_link_libraries(gb_test_device_gen PUBLIC tinyspec::tinyspec PRIVATE gbcore)
+target_link_libraries(gb_test_device_gen PUBLIC gbcore)
 if(WIN32)
     target_compile_definitions(gb_test_device_gen PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -66,7 +65,7 @@ set_target_properties(gb_test_device PROPERTIES
     C_EXTENSIONS OFF)
 target_include_directories(gb_test_device PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/stack")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src/stack/server")
 target_link_libraries(gb_test_device PRIVATE
     gb_test_device_gen gbdevice gbcore)
 if(NOT MSVC)

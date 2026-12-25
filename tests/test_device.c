@@ -1,10 +1,9 @@
 #include "test_util.h"
 
-#include "gbcore/gb_device.h"
-#include "gbcore/gb_model.h"
-#include "gbcore/gb_server.h"
+#include "gbcore/stack/device/gb_device.h"
+#include <gbcore/model/gb_model.h>
+#include "gbcore/stack/server/gb_server.h"
 
-#include "gb_model.h"
 #include "impl/product_impl.h"
 #include "product/ProductCreate.h"
 
@@ -76,14 +75,17 @@ static const gb_action_handler *find_handler(const gb_server *server,
 
 int main(void)
 {
-    const gb_model_def *model = gb_sample_model_lighting();
-    CHECK(model != NULL);
+    GbProduct *probe = GbProduct_Create("0000000000000000000000");
+    CHECK(probe != NULL);
+    if (!probe) return test_summary("test_device");
 
     gb_server_config config;
-    gb_server_config_init_from_model(&config, model, "Device Test Lighting");
+    gb_server_config_init_from_product(&config, probe,
+                                      "Device Test Lighting");
+    GbProduct_Delete(probe);
     memset(config.did, 0x11, 11);
-    gb_device *device = gb_device_create(&config, model, Product_Create,
-                                                NULL, discard_send);
+    gb_device *device = gb_device_create(&config, GbProduct_Create,
+                                         NULL, discard_send);
     CHECK(device != NULL);
     CHECK(gb_device_product(device) != NULL);
     gb_server *server = gb_device_server(device);
@@ -105,12 +107,11 @@ int main(void)
 
     CHECK(gb_device_sync_properties(device));
 
-    const gb_value *v = gb_model_property_value_const(
-        gb_server_model_const(server), 2, 2);
+    const gb_value *v = gb_server_get_property_value_const(server, 2, 2);
     CHECK(v != NULL && v->type == GB_VALUE_UNSIGNED);
     CHECK_INT_EQ(v ? v->as.u : 0, 100);
 
-    v = gb_model_property_value_const(gb_server_model_const(server), 1, 1);
+    v = gb_server_get_property_value_const(server, 1, 1);
     CHECK(v != NULL && v->type == GB_VALUE_STRING);
     if (v) {
         size_t len = 0;
@@ -118,7 +119,7 @@ int main(void)
         CHECK(len == 5 && memcmp(fw, "1.0.0", 5) == 0);
     }
 
-    /* Getter hook routes through generated onGet and TinySpec validation. */
+    /* Getter hook routes through generated onGet and GbProduct validation. */
     gb_value *live = server->property_getter(server->property_user, 2, 2);
     CHECK(live != NULL && live->type == GB_VALUE_UNSIGNED);
     CHECK_INT_EQ(live ? live->as.u : 0, 100);
@@ -143,7 +144,7 @@ int main(void)
     gb_value_free(write_value);
 
     /* Action handler routes through generated onInvoke, and the application's
-     * notify call flows through TinySpec back into the GB model. */
+     * notify call flows through GbProduct back into the GB model. */
     const gb_action_handler *toggle = find_handler(server, 2, 1);
     CHECK(toggle != NULL && toggle->fn != NULL);
     if (toggle) {
@@ -151,13 +152,13 @@ int main(void)
                      GB_FEEDBACK_SUCCESS);
     }
     CHECK(g_light_on);
-    v = gb_model_property_value_const(gb_server_model_const(server), 2, 1);
+    v = gb_server_get_property_value_const(server, 2, 1);
     CHECK(v != NULL && v->type == GB_VALUE_BOOL && v->as.b);
 
     /* Direct application-side notify reports a changed value. */
     g_brightness = 77;
     CHECK(gb_device_notify_property(device, 2, 2));
-    v = gb_model_property_value_const(gb_server_model_const(server), 2, 2);
+    v = gb_server_get_property_value_const(server, 2, 2);
     CHECK(v != NULL && v->type == GB_VALUE_UNSIGNED);
     CHECK_INT_EQ(v ? v->as.u : 0, 77);
     CHECK(!gb_device_notify_property(device, 9, 9));

@@ -3,44 +3,46 @@
 #include "product/definition/S_3_SmartSocket/properties/P_3_2_AlarmType.h"
 #include "product/iid/IID.h"
 
-Service * S_3_SmartSocket(void)
+GbService * S_3_SmartSocket(void)
 {
-    Service *thiz = NULL;
+    GbService *thiz = NULL;
 
     do
     {
-        thiz = Service_NewInstance(IID_3_SmartSocket, "gb-t-46456", "smart-socket", 0x00001401, NULL);
+        thiz = GbService_NewInstance(IID_3_SmartSocket, "gb-t-46456", "smart-socket", 0x00001401, NULL);
         if (thiz == NULL)
         {
             break;
         }
+        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:smart-socket:00001401:gb:smart-socket:1");
+        GbService_SetDescription(thiz, "Smart socket");
 
-        Property *prop_1 = P_3_1_DefaultPowerOnStatus();
+        GbProperty *prop_1 = P_3_1_DefaultPowerOnStatus();
         if (prop_1 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_1)))
+        if (GbList_AddTail(&thiz->properties, prop_1) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        Property *prop_2 = P_3_2_AlarmType();
+        GbProperty *prop_2 = P_3_2_AlarmType();
         if (prop_2 == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }
 
-        if (RET_FAILED(TinyList_AddTail(&thiz->properties, prop_2)))
+        if (GbList_AddTail(&thiz->properties, prop_2) == NULL)
         {
-            Service_Delete(thiz);
+            GbService_Delete(thiz);
             thiz = NULL;
             break;
         }

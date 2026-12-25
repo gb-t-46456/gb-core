@@ -21,16 +21,14 @@ else()
         file(GLOB_RECURSE generated_sources
                 "${CMAKE_CURRENT_SOURCE_DIR}/${sample}/gen/device/c/*.c")
         add_library(gb_sample_${sample}_gen STATIC
-                ${sample}/gen/gb_model.c
                 ${generated_sources})
         set_target_properties(gb_sample_${sample}_gen PROPERTIES
                 C_STANDARD 99
                 C_STANDARD_REQUIRED ON
                 C_EXTENSIONS ON)
         target_include_directories(gb_sample_${sample}_gen PUBLIC
-                "${CMAKE_CURRENT_SOURCE_DIR}/${sample}/gen"
                 "${CMAKE_CURRENT_SOURCE_DIR}/${sample}/gen/device/c")
-        target_link_libraries(gb_sample_${sample}_gen PUBLIC tinyspec::tinyspec PRIVATE gbcore)
+        target_link_libraries(gb_sample_${sample}_gen PUBLIC gbcore)
         if(WIN32)
             target_compile_definitions(gb_sample_${sample}_gen PRIVATE _CRT_SECURE_NO_WARNINGS)
         endif()

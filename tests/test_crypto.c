@@ -1,7 +1,7 @@
 #include "test_util.h"
 
-#include "gbcore/gb_codec.h"
-#include "gbcore/gb_crypto.h"
+#include "gbcore/stack/codec/gb_codec.h"
+#include "gbcore/stack/crypto/gb_crypto.h"
 #include "gb_crypto_internal.h"
 
 #include <stdlib.h>

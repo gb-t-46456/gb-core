@@ -1,8 +1,8 @@
 #include "gb_sample.h"
 
-#include "gbcore/gb_crypto.h"
-#include "gbcore/gb_platform.h"
-#include "gbcore/gb_udp.h"
+#include "gbcore/stack/crypto/gb_crypto.h"
+#include "gbcore/stack/platform/gb_platform.h"
+#include "gbcore/stack/platform/gb_udp.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -190,7 +190,7 @@ static void print_qr_link(const char *link)
 
 int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 {
-    if (!device || !device->model || !device->title || !device->factory) return 2;
+    if (!device || !device->title || !device->factory) return 2;
 
     uint16_t port = 0;
     const char *host = NULL;
@@ -255,8 +255,14 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     rt.device = device;
     rt.show_debug = verbose;
 
+    GbProduct *probe = device->factory("0000000000000000000000");
+    if (!probe) {
+        fprintf(stderr, "failed to create generated product\n");
+        return 1;
+    }
     gb_server_config config;
-    gb_server_config_init_from_model(&config, device->model, device->title);
+    gb_server_config_init_from_product(&config, probe, device->title);
+    GbProduct_Delete(probe);
     config.port = port;
     config.association_window_initially_open = open_window;
     config.association_window_duration_sec = window_seconds;
@@ -305,8 +311,8 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     uint16_t bound_port = gb_udp_local_port(rt.udp);
     config.port = bound_port;
 
-    gb_device *dev = gb_device_create(&config, device->model,
-                                      device->factory, &rt, sample_send);
+    gb_device *dev = gb_device_create(&config, device->factory,
+                                      &rt, sample_send);
     if (!dev) {
         fprintf(stderr, "failed to create generated device\n");
         gb_udp_close(rt.udp);
@@ -349,9 +355,11 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     gb_server_snapshot snap;
     gb_server_snapshot_get(server, gb_platform_monotonic_ms(), &snap);
 
+    GbProduct *product = gb_device_product(dev);
+    const char *type_urn = product && product->type_urn ? product->type_urn : "-";
     printf("============================================================\n");
     printf("%s\n", device->title);
-    printf("  model      : %s\n", device->model->type_urn ? device->model->type_urn : "-");
+    printf("  model      : %s\n", type_urn);
     printf("  DID        : %s\n", did_text);
     printf("  endpoint   : %s:%u (udp)\n", host, (unsigned)bound_port);
     printf("  passcode   : %s\n", passcode_text);

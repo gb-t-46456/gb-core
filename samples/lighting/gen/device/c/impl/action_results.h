@@ -1,10 +1,10 @@
 #ifndef __ACTION_RESULTS_H__
 #define __ACTION_RESULTS_H__
 
-#include <tinycore/tiny_typedef.h>
+#include <gbcore/base/gb_base.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __ACTION_RESULTS_H__ */

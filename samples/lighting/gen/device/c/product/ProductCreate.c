@@ -1,7 +1,7 @@
-#include "product/definition/Product_Gb_dimminglighting.h"
+#include "product/definition/GbProduct_Gb_dimminglighting.h"
 #include "ProductCreate.h"
 
-Product * Product_Create(const char *serialNumber)
+GbProduct * GbProduct_Create(const char *serialNumber)
 {
-    return Product_Gb_dimminglighting(serialNumber);
+    return GbProduct_Gb_dimminglighting(serialNumber);
 }

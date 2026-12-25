@@ -1,15 +1,16 @@
 #include "test_util.h"
 
-#include "gbcore/gb_codec.h"
-#include "gbcore/gb_crypto.h"
-#include "gbcore/gb_model.h"
-#include "gbcore/gb_platform.h"
-#include "gbcore/gb_qr.h"
-#include "gbcore/gb_server.h"
-#include "gbcore/gb_session.h"
-#include "gbcore/gb_transport.h"
+#include "gbcore/stack/codec/gb_codec.h"
+#include "gbcore/stack/crypto/gb_crypto.h"
+#include <gbcore/model/gb_model.h>
+#include "gbcore/stack/platform/gb_platform.h"
+#include "gbcore/stack/qr/gb_qr.h"
+#include "gbcore/stack/server/gb_server.h"
+#include "gbcore/stack/transport/gb_session.h"
+#include "gbcore/stack/transport/gb_transport.h"
 
 #include "gb_crypto_internal.h"
+#include "gb_runtime.h"
 
 #include <stdlib.h>
 
@@ -32,80 +33,198 @@
 #define URN_CONTROL "urn:gb-t-46456:property:control:00000072:gb:test-device:1"
 #define URN_ERRORS "urn:gb-t-46456:property:errors:00000073:gb:test-device:1"
 
-static const gb_value_list_entry power_value_list[] = {
-    { &(const gb_value){ .type = GB_VALUE_BOOL, .as = { .b = false } }, -1, "Off" },
-    { &(const gb_value){ .type = GB_VALUE_BOOL, .as = { .b = true } }, -1, "On" },
-};
+static const char k_test_device_description[] =
+    "GB test device padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-";
 
-static const gb_value_list_entry error_value_list[] = {
-    { NULL, 0, "Overflow" },
-    { NULL, 1, "Overheat" },
-};
+static GbProperty *make_property(uint16_t iid, const char *slug, uint32_t uuid,
+                                 GbFormat format, GbAccess access,
+                                 const char *description, const char *type_urn,
+                                 const char *unit, int max_length)
+{
+    GbProperty *property = GbProperty_NewInstance(
+        iid, "gb-t-46456", slug, uuid, "test-device", format, access, unit);
+    if (!property) return NULL;
+    GbProperty_SetTypeUrn(property, type_urn);
+    GbProperty_SetDescription(property, description);
+    if (max_length > 0) property->maxLength = (uint16_t)max_length;
+    return property;
+}
 
-static const int64_t brightness_range[] = { 0, 100, 2 };
-static const int64_t mode_range[] = { 0, 3, 1 };
+static bool property_set_range(GbProperty *property, int32_t min, int32_t max,
+                               int32_t step)
+{
+    GbJsonValue *vmin = GbJsonValue_NewInteger(min);
+    GbJsonValue *vmax = GbJsonValue_NewInteger(max);
+    GbJsonValue *vstep = GbJsonValue_NewInteger(step);
+    if (!vmin || !vmax || !vstep) {
+        if (vmin) GbJsonValue_Delete(vmin);
+        if (vmax) GbJsonValue_Delete(vmax);
+        if (vstep) GbJsonValue_Delete(vstep);
+        return false;
+    }
+    property->valueRange = GbValueRange_New(vmin, vmax, vstep);
+    GbJsonValue_Delete(vmin);
+    GbJsonValue_Delete(vmax);
+    GbJsonValue_Delete(vstep);
+    return property->valueRange != NULL;
+}
 
-static const gb_property_def test_service2_properties[] = {
-    { 1, 2, URN_POWER, "Power", GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
-      GB_FORMAT_BOOL, power_value_list, 2, NULL, 0, NULL, 0.0, -1 },
-    { 2, 2, URN_BRIGHTNESS, "Brightness", GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
-      GB_FORMAT_UINT8, NULL, 0, brightness_range, 3, "%", 0.0, -1 },
-    { 3, 2, URN_MODE, "Mode", GB_ACCESS_READ,
-      GB_FORMAT_UINT8, NULL, 0, mode_range, 3, NULL, 0.0, -1 },
-    { 4, 2, URN_NAME, "Name", GB_ACCESS_READ | GB_ACCESS_WRITE,
-      GB_FORMAT_STRING, NULL, 0, NULL, 0, NULL, 0.0, 16 },
-    { 5, 2, URN_CONTROL, "Control", GB_ACCESS_WRITE,
-      GB_FORMAT_UINT8, NULL, 0, NULL, 0, NULL, 0.0, -1 },
-};
+static bool property_add_list_entry(GbProperty *property, GbJsonValue *value,
+                                    const char *description, bool is_bit,
+                                    uint32_t bit)
+{
+    if (!value) return false;
+    if (!property->valueList) {
+        property->valueList = GbValueList_New();
+        if (!property->valueList) {
+            GbJsonValue_Delete(value);
+            return false;
+        }
+    }
+    GbRet ret = GbValueList_PutEx(property->valueList, value, description,
+                                  is_bit, bit);
+    GbJsonValue_Delete(value);
+    return ret == GB_BASE_RET_OK;
+}
 
-static const gb_argument_def set_brightness_inputs[] = {
-    { URN_BRIGHTNESS },
-};
+static bool add_property(GbService *service, GbProperty *property)
+{
+    if (!property) return false;
+    if (GbList_AddTail(&service->properties, property) == NULL) {
+        GbProperty_Delete(property);
+        return false;
+    }
+    return true;
+}
 
-static const gb_argument_def set_brightness_outputs[] = {
-    { URN_BRIGHTNESS },
-};
+static bool add_action(GbService *service, GbAction *action)
+{
+    if (!action) return false;
+    if (GbList_AddTail(&service->actions, action) == NULL) {
+        GbAction_Delete(action);
+        return false;
+    }
+    return true;
+}
 
-static const gb_argument_def brightness_changed_args[] = {
-    { URN_BRIGHTNESS },
-};
+static bool add_event(GbService *service, GbEvent *event)
+{
+    if (!event) return false;
+    if (GbList_AddTail(&service->events, event) == NULL) {
+        GbEvent_Delete(event);
+        return false;
+    }
+    return true;
+}
 
-static const gb_action_def test_service2_actions[] = {
-    { 1, 2, "urn:gb-t-46456:action:toggle:00000068:gb:test-device:1",
-      "Toggle", NULL, 0, NULL, 0 },
-    { 2, 2, "urn:gb-t-46456:action:set-brightness:00000069:gb:test-device:1",
-      "Set brightness", set_brightness_inputs, 1, set_brightness_outputs, 1 },
-};
+static bool add_service(GbProduct *product, GbService *service)
+{
+    if (!service) return false;
+    if (GbList_AddTail(&product->device.services, service) == NULL) {
+        GbService_Delete(service);
+        return false;
+    }
+    return true;
+}
 
-static const gb_event_def test_service2_events[] = {
-    { 1, 2, "urn:gb-t-46456:event:brightness-changed:0000006a:gb:test-device:1",
-      "Brightness changed", brightness_changed_args, 1 },
-};
+static GbProduct *make_test_product(void)
+{
+    GbProduct *product = GbProduct_New();
+    if (!product) return NULL;
+    GbProduct_SetTypeUrn(product,
+        "urn:gb-t-46456:device:test-device:00000000:gb:test-device:1");
+    GbProduct_SetDescription(product, k_test_device_description);
 
-static const gb_property_def test_service3_properties[] = {
-    { 1, 3, URN_ERRORS, "Errors", GB_ACCESS_READ | GB_ACCESS_NOTIFY,
-      GB_FORMAT_BITMASK16, error_value_list, 2, NULL, 0, NULL, 0.0, -1 },
-};
+    GbService *s2 = GbService_NewInstance(2, "gb-t-46456", "dimmer-light",
+                                          0x6b, "test-device");
+    if (!s2) goto fail;
+    GbService_SetTypeUrn(s2,
+        "urn:gb-t-46456:service:dimmer-light:0000006b:gb:test-device:1");
+    GbService_SetDescription(s2, "Dimmer light");
+    if (!add_service(product, s2)) goto fail;
 
-static const gb_service_def test_services[] = {
-    { 2, "urn:gb-t-46456:service:dimmer-light:0000006b:gb:test-device:1",
-      "Dimmer light",
-      test_service2_properties, 5,
-      test_service2_actions, 2,
-      test_service2_events, 1 },
-    { 3, "urn:gb-t-46456:service:fault:0000006c:gb:test-device:1",
-      "Fault",
-      test_service3_properties, 1,
-      NULL, 0,
-      NULL, 0 },
-};
+    GbProperty *power = make_property(
+        1, "power", 0x6e, GB_MODEL_FORMAT_BOOL,
+        GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
+        "Power", URN_POWER, NULL, -1);
+    if (!add_property(s2, power)) goto fail;
+    if (!property_add_list_entry(power, GbJsonValue_NewBoolean(false), "Off", false, 0) ||
+        !property_add_list_entry(power, GbJsonValue_NewBoolean(true), "On", false, 0))
+        goto fail;
 
-static const gb_model_def test_model = {
-    "urn:gb-t-46456:device:test-device:00000000:gb:test-device:1",
-    "GB test device padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-",
-    test_services,
-    2,
-};
+    GbProperty *brightness = make_property(
+        2, "brightness", 0x6f, GB_MODEL_FORMAT_UINT8,
+        GB_ACCESS_READ | GB_ACCESS_WRITE | GB_ACCESS_NOTIFY,
+        "Brightness", URN_BRIGHTNESS, "%", -1);
+    if (!add_property(s2, brightness)) goto fail;
+    if (!property_set_range(brightness, 0, 100, 2)) goto fail;
+
+    GbProperty *mode = make_property(
+        3, "mode", 0x70, GB_MODEL_FORMAT_UINT8, GB_ACCESS_READ,
+        "Mode", URN_MODE, NULL, -1);
+    if (!add_property(s2, mode)) goto fail;
+    if (!property_set_range(mode, 0, 3, 1)) goto fail;
+
+    GbProperty *name = make_property(
+        4, "name", 0x71, GB_MODEL_FORMAT_STRING,
+        GB_ACCESS_READ | GB_ACCESS_WRITE, "Name", URN_NAME, NULL, 16);
+    if (!add_property(s2, name)) goto fail;
+
+    GbProperty *control = make_property(
+        5, "control", 0x72, GB_MODEL_FORMAT_UINT8, GB_ACCESS_WRITE,
+        "Control", URN_CONTROL, NULL, -1);
+    if (!add_property(s2, control)) goto fail;
+
+    GbAction *toggle = GbAction_NewInstance(1, "gb-t-46456", "toggle", 0x68,
+                                            "test-device");
+    if (!toggle) goto fail;
+    GbAction_SetTypeUrn(toggle,
+        "urn:gb-t-46456:action:toggle:00000068:gb:test-device:1");
+    GbAction_SetDescription(toggle, "Toggle");
+    if (!add_action(s2, toggle)) goto fail;
+
+    GbAction *set_brightness = GbAction_NewInstance(
+        2, "gb-t-46456", "set-brightness", 0x69, "test-device");
+    if (!set_brightness) goto fail;
+    GbAction_SetTypeUrn(set_brightness,
+        "urn:gb-t-46456:action:set-brightness:00000069:gb:test-device:1");
+    GbAction_SetDescription(set_brightness, "Set brightness");
+    if (!add_action(s2, set_brightness)) goto fail;
+    if (GB_RET_FAILED(GbAction_InAdd(set_brightness, 2)) ||
+        GB_RET_FAILED(GbAction_OutAdd(set_brightness, 2)))
+        goto fail;
+
+    GbEvent *changed = GbEvent_NewInstance(
+        1, "gb-t-46456", "brightness-changed", 0x6a, "test-device");
+    if (!changed) goto fail;
+    GbEvent_SetTypeUrn(changed,
+        "urn:gb-t-46456:event:brightness-changed:0000006a:gb:test-device:1");
+    GbEvent_SetDescription(changed, "Brightness changed");
+    if (!add_event(s2, changed)) goto fail;
+    if (GB_RET_FAILED(GbEvent_ArgumentAdd(changed, 2))) goto fail;
+
+    GbService *s3 = GbService_NewInstance(3, "gb-t-46456", "fault",
+                                          0x6c, "test-device");
+    if (!s3) goto fail;
+    GbService_SetTypeUrn(s3,
+        "urn:gb-t-46456:service:fault:0000006c:gb:test-device:1");
+    GbService_SetDescription(s3, "Fault");
+    if (!add_service(product, s3)) goto fail;
+
+    GbProperty *errors = make_property(
+        1, "errors", 0x73, GB_MODEL_FORMAT_BITMASK16,
+        GB_ACCESS_READ | GB_ACCESS_NOTIFY, "Errors", URN_ERRORS, NULL, -1);
+    if (!add_property(s3, errors)) goto fail;
+    if (!property_add_list_entry(errors, GbJsonValue_NewInteger(0), "Overflow", true, 0) ||
+        !property_add_list_entry(errors, GbJsonValue_NewInteger(1), "Overheat", true, 1))
+        goto fail;
+
+    return product;
+
+fail:
+    GbProduct_Delete(product);
+    return NULL;
+}
 
 /* ------------------------------------------------------------------ */
 /* Loopback harness                                                    */
@@ -199,7 +318,7 @@ static void harness_server_send(void *user, const gb_peer *to,
     queue_push(&h->to_client, data, len);
 }
 
-static bool harness_init(harness *h, const gb_model_def *model,
+static bool harness_init(harness *h, const GbProduct *product,
                          const gb_server_config *config,
                          const gb_reliable_config *transport_config)
 {
@@ -217,7 +336,7 @@ static bool harness_init(harness *h, const gb_model_def *model,
                           harness_client_on_event)) {
         return false;
     }
-    h->server = gb_server_create(config, model, h, harness_server_send);
+    h->server = gb_server_create(config, product, h, harness_server_send);
     if (!h->server) {
         gb_reliable_free(&h->transport);
         return false;
@@ -433,17 +552,17 @@ static bool server_set_string(gb_server *server, uint8_t service,
 static uint64_t model_unsigned(const gb_server *server, uint8_t service,
                                uint8_t property, bool *ok)
 {
-    const gb_value *v = gb_model_property_value_const(gb_server_model_const(server),
-                                                      service, property);
+    const gb_value *v = gb_server_get_property_value_const(server, service,
+                                                           property);
     uint64_t value = 0;
     bool valid = v && gb_value_as_u64(v, &value);
     if (ok) *ok = valid;
     return valid ? value : 0;
 }
 
-static void make_test_config(gb_server_config *config)
+static void make_test_config(gb_server_config *config, const GbProduct *product)
 {
-    gb_server_config_init_from_model(config, &test_model, "Test Lamp");
+    gb_server_config_init_from_product(config, product, "Test Lamp");
     for (size_t i = 0; i < sizeof(config->did); i++)
         config->did[i] = (uint8_t)(0x10 + i);
     const char *first10 = "1357924680";
@@ -680,8 +799,8 @@ static uint16_t handle_toggle(void *user, uint8_t service_iid, uint8_t action_ii
     action_state *state = (action_state *)user;
     state->toggle_calls++;
     if (state->fail_toggle) return GB_FEEDBACK_RUNNING_CANNOT_EXECUTE;
-    const gb_value *current = gb_model_property_value_const(
-        gb_server_model_const(state->server), 2, 1);
+    const gb_value *current = gb_server_get_property_value_const(
+        state->server, 2, 1);
     bool value = current && current->type == GB_VALUE_BOOL ? current->as.b : false;
     if (!server_set_bool(state->server, 2, 1, !value)) return GB_FEEDBACK_FORMAT_ERROR;
     return GB_FEEDBACK_SUCCESS;
@@ -755,8 +874,15 @@ static void test_full_flow(void)
     CHECK(have_credentials);
 #endif
 
+    GbProduct *product = make_test_product();
+    CHECK(product != NULL);
+    if (!product) {
+        if (have_credentials) gb_credentials_free(&credentials);
+        return;
+    }
+
     gb_server_config config;
-    make_test_config(&config);
+    make_test_config(&config, product);
     if (have_credentials) config.credentials = &credentials;
 
     gb_reliable_config transport_config;
@@ -766,7 +892,7 @@ static void test_full_flow(void)
     transport_config.max_rx_buf = 960;
 
     harness h;
-    CHECK(harness_init(&h, &test_model, &config, &transport_config));
+    CHECK(harness_init(&h, product, &config, &transport_config));
     CHECK(h.server != NULL);
 
     /* Initial model state. */
@@ -817,8 +943,11 @@ static void test_full_flow(void)
     CHECK(server_config != NULL);
     gb_buf encoded_model;
     gb_buf_init(&encoded_model);
-    CHECK(gb_model_encode_cbor(&test_model, server_config->model_id,
-                               server_config->model_id_len, &encoded_model));
+    gb_runtime_model runtime_model;
+    CHECK(gb_runtime_model_build(product, &runtime_model));
+    CHECK(gb_runtime_encode_cbor(&runtime_model, server_config->model_id,
+                                 server_config->model_id_len, &encoded_model));
+    gb_runtime_model_free(&runtime_model);
     CHECK(encoded_model.len > 0 && encoded_model.len <= 8192);
 
     uint8_t model_req[8];
@@ -1436,7 +1565,7 @@ static void test_full_flow(void)
     }
     CHECK_INT_EQ(actions.toggle_calls, 1);
     {
-        const gb_value *v = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        const gb_value *v = gb_server_get_property_value_const(h.server, 2, 1);
         CHECK(v != NULL && v->type == GB_VALUE_BOOL && !v->as.b);
     }
 
@@ -1460,7 +1589,7 @@ static void test_full_flow(void)
     }
     CHECK_INT_EQ(actions.toggle_calls, 2);
     {
-        const gb_value *v = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        const gb_value *v = gb_server_get_property_value_const(h.server, 2, 1);
         CHECK(v != NULL && v->type == GB_VALUE_BOOL && v->as.b);
     }
 
@@ -1752,18 +1881,19 @@ static void test_full_flow(void)
     CHECK(!snapshot.time_synced);
     CHECK_INT_EQ(snapshot.failed_attempts, 0);
     {
-        const gb_value *power = gb_model_property_value_const(gb_server_model_const(h.server), 2, 1);
+        const gb_value *power = gb_server_get_property_value_const(h.server, 2, 1);
         CHECK(power != NULL && power->type == GB_VALUE_BOOL && !power->as.b);
         bool ok_val = false;
         CHECK_INT_EQ(model_unsigned(h.server, 2, 2, &ok_val), 0);
         CHECK(ok_val);
-        const gb_value *name = gb_model_property_value_const(gb_server_model_const(h.server), 2, 4);
+        const gb_value *name = gb_server_get_property_value_const(h.server, 2, 4);
         size_t name_len = 99;
         const char *name_text = name ? gb_value_string(name, &name_len) : NULL;
         CHECK(name_text != NULL && name_len == 0);
     }
 
     harness_free(&h);
+    GbProduct_Delete(product);
     if (have_credentials) gb_credentials_free(&credentials);
 }
 
@@ -1773,13 +1903,17 @@ static void test_full_flow(void)
 
 static void test_association_errors(void)
 {
+    GbProduct *product = make_test_product();
+    CHECK(product != NULL);
+    if (!product) return;
+
     gb_server_config config;
-    make_test_config(&config);
+    make_test_config(&config, product);
     config.credentials = NULL;
     config.max_failed_attempts = 2;
 
     harness h;
-    CHECK(harness_init(&h, &test_model, &config, NULL));
+    CHECK(harness_init(&h, product, &config, NULL));
     CHECK(harness_sync(&h));
 
     gb_server_snapshot snapshot;
@@ -1896,6 +2030,7 @@ static void test_association_errors(void)
     CHECK_INT_EQ(buf[1], GB_ASSOC_WINDOW_CLOSED);
 
     harness_free(&h);
+    GbProduct_Delete(product);
 }
 
 int main(void)

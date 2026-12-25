@@ -1,10 +1,10 @@
 #ifndef __PRODUCT_IMPL_H__
 #define __PRODUCT_IMPL_H__
 
-#include <tinycore/tiny_typedef.h>
+#include <gbcore/base/gb_base.h>
 #include "action_results.h"
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
 // 读：Product information.Firmware version
 const char * get_1_1_FirmVersion(void);
@@ -43,6 +43,6 @@ void invoke_2_2_DevIdentify(void);
 // 读：Faults and alerts.Fault list
 uint16_t get_3_1_ErrList(void);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __PRODUCT_IMPL_H__ */

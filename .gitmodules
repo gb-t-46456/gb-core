@@ -1,6 +1,0 @@
-[submodule "third_party/tiny-core"]
-	path = third_party/tiny-core
-	url = git@github.com:openxiot/tiny-core.git
-[submodule "third_party/tiny-spec"]
-	path = third_party/tiny-spec
-	url = git@github.com:openxiot/tiny-spec.git

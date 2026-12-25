@@ -1,7 +1,7 @@
 /* Handwritten device behavior for the generated temperature sensor contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_device.h"
+#include "gbcore/stack/device/gb_device.h"
 #include "impl/product_impl.h"
 
 static gb_device *g_device;

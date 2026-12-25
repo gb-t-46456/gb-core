@@ -1,7 +1,7 @@
 #include "S_2_DimmerLight_doGet.h"
 #include "product/iid/IID.h"
-#include <tinyspec/typedef/product/product.h>
-#include <tinyspec/typedef/status/iot_status.h>
+#include <gbcore/model/product/gb_product.h>
+#include <gbcore/model/device/gb_status.h>
 
 #include "properties/P_2_1_LightOnOff_doGet.h"
 #include "properties/P_2_2_Brightness_doGet.h"
@@ -11,7 +11,7 @@
 #include "properties/P_2_6_DefaultPowerOnStatus_doGet.h"
 #include "properties/P_2_7_WallSwitchEnabled_doGet.h"
 
-void S_2_DimmerLight_doGet(PropertyOperation *o, Product *product)
+void S_2_DimmerLight_doGet(GbPropertyOperation *o, GbProduct *product)
 {
     switch (o->pid.iid)
     {
@@ -44,7 +44,7 @@ void S_2_DimmerLight_doGet(PropertyOperation *o, Product *product)
             break;
 
         default:
-            o->status = IOT_STATUS_PROPERTY_NOT_FOUND;
+            o->status = GB_MODEL_STATUS_PROPERTY_NOT_FOUND;
             break;
     }
 }

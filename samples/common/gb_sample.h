@@ -1,7 +1,7 @@
 #ifndef GB_SAMPLE_H
 #define GB_SAMPLE_H
 
-#include "gbcore/gb_device.h"
+#include "gbcore/stack/device/gb_device.h"
 
 #include <stdint.h>
 
@@ -13,8 +13,7 @@ extern "C" {
  * options, credential loading, log output and Appendix E.1 QR payload/link. */
 typedef struct gb_sample_device {
     const char *title;          /* display name, e.g. "Dimmable Lighting" */
-    const gb_model_def *model;
-    /* Generated TinySpec product factory, e.g. Product_Create. */
+    /* Generated GbProduct factory, e.g. GbProduct_Create. */
     gb_device_product_factory_fn factory;
     /* Initializes application state and binds the generated product callbacks. */
     void (*setup)(gb_device *device, void *user);

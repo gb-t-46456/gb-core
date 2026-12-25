@@ -1,13 +1,13 @@
 #ifndef __A_2_1_Toggle_doInvoke_H__
 #define __A_2_1_Toggle_doInvoke_H__
 
-#include <tinyspec/typedef/operation/action_operation.h>
-#include <tinyspec/typedef/product/product.h>
+#include <gbcore/model/operation/gb_action_operation.h>
+#include <gbcore/model/product/gb_product.h>
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
-void A_2_1_Toggle_doInvoke(ActionOperation *o, Product *product);
+void A_2_1_Toggle_doInvoke(GbActionOperation *o, GbProduct *product);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __A_2_1_Toggle_doInvoke_H__ */

@@ -2,9 +2,6 @@
 
 include(CMakeFindDependencyMacro)
 
-find_dependency(tinycore 1.0)
-find_dependency(tinyspec 1.4)
-
 include("${CMAKE_CURRENT_LIST_DIR}/gbcoreTargets.cmake")
 
 check_required_components(gbcore)

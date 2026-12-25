@@ -1,6 +1,6 @@
 /**
  * @file    IID.h
- * @brief   Instance IDs for Product_Gb_dimminglighting
+ * @brief   Instance IDs for GbProduct_Gb_dimminglighting
  */
 #ifndef __IID_H__
 #define __IID_H__

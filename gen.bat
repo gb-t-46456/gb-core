@@ -9,7 +9,7 @@ if not errorlevel 1 goto use_py
 where python >nul 2>nul
 if not errorlevel 1 goto use_python
 
-echo gen.bat: Python 3 is required to generate gb_model.c/.h 1>&2
+echo gen.bat: Python 3 is required to run gb-device-generator 1>&2
 exit /b 1
 
 :use_py

@@ -1,10 +1,10 @@
 #ifndef __PRODUCT_IMPL_H__
 #define __PRODUCT_IMPL_H__
 
-#include <tinycore/tiny_typedef.h>
+#include <gbcore/base/gb_base.h>
 #include "action_results.h"
 
-TINY_BEGIN_DECLS
+GB_BEGIN_DECLS
 
 // 读：Product information.Firmware version
 const char * get_1_1_FirmVersion(void);
@@ -31,6 +31,6 @@ bool get_6_1_ChildLockStatus(void);
 // 写：Child lock.Child lock
 void set_6_1_ChildLockStatus(bool value);
 
-TINY_END_DECLS
+GB_END_DECLS
 
 #endif /* __PRODUCT_IMPL_H__ */

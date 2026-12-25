@@ -1,8 +1,8 @@
 /* Handwritten device behavior for the generated electric curtain contract. */
 #include "gb_sample.h"
 
-#include "gbcore/gb_device.h"
-#include "gbcore/gb_platform.h"
+#include "gbcore/stack/device/gb_device.h"
+#include "gbcore/stack/platform/gb_platform.h"
 #include "impl/event_occurred.h"
 #include "impl/product_impl.h"
 
@@ -210,7 +210,7 @@ void gb_sample_app_tick(gb_device *device, void *user, uint64_t now_ms)
         notify_property(2, 1);
         g_err_list = 1; /* err-list: motor stall */
         notify_property(3, 1);
-        Product *product = gb_device_product(device);
+        GbProduct *product = gb_device_product(device);
         if (product) (void)event_3_1_overheat_protection(product);
     }
     if (now_ms - g_motor_start_ms < travel_ms) g_overheat_reported = false;

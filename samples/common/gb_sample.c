@@ -1,6 +1,8 @@
 #include "gb_sample.h"
 
 #include "gbcore/stack/crypto/gb_crypto.h"
+#include "gbcore/stack/mdns/gb_mdns.h"
+#include "gbcore/stack/platform/gb_mdns_service.h"
 #include "gbcore/stack/platform/gb_platform.h"
 #include "gbcore/stack/platform/gb_udp.h"
 
@@ -26,6 +28,12 @@ static void handle_signal(int sig)
 typedef struct sample_runtime {
     const gb_sample_device *device;
     gb_udp_socket *udp;
+    gb_mdns_service *mdns;
+    gb_mdns_kind mdns_kind;
+    uint8_t mdns_ipv4[4];
+    bool mdns_dirty;
+    bool mdns_window_open;
+    uint32_t mdns_acl_count;
     gb_credentials credentials;
     bool has_credentials;
     bool show_debug;
@@ -53,7 +61,69 @@ static void sample_state(void *user)
 {
     sample_runtime *rt = (sample_runtime *)user;
     if (!rt || !rt->device) return;
-    (void)rt;
+    rt->mdns_dirty = true;
+}
+
+static bool parse_ipv4(const char *text, uint8_t out[4])
+{
+    if (!text || !*text) return false;
+    unsigned values[4] = { 0, 0, 0, 0 };
+    const char *p = text;
+    for (int i = 0; i < 4; i++) {
+        if (*p < '0' || *p > '9') return false;
+        unsigned value = 0;
+        int digits = 0;
+        while (*p >= '0' && *p <= '9') {
+            value = value * 10u + (unsigned)(*p - '0');
+            if (value > 255u || ++digits > 3) return false;
+            p++;
+        }
+        values[i] = value;
+        if (i < 3) {
+            if (*p != '.') return false;
+            p++;
+        }
+    }
+    if (*p != '\0') return false;
+    for (int i = 0; i < 4; i++) out[i] = (uint8_t)values[i];
+    return true;
+}
+
+/* Re-advertises _ISp/_ISo whenever the ACL or association window changed,
+ * mirroring GBDeviceServer.refreshAdvertisement() in gb-core-swift. */
+static void sample_mdns_refresh(sample_runtime *rt, gb_server *server,
+                                uint16_t port)
+{
+    if (!rt->mdns || !server) return;
+    gb_server_snapshot snap;
+    gb_server_snapshot_get(server, 0, &snap);
+    if (!rt->mdns_dirty && snap.window_open == rt->mdns_window_open &&
+        snap.acl_count == (size_t)rt->mdns_acl_count)
+        return;
+    rt->mdns_dirty = false;
+    rt->mdns_window_open = snap.window_open;
+    rt->mdns_acl_count = (uint32_t)snap.acl_count;
+    uint64_t now = gb_platform_monotonic_ms();
+    gb_mdns_advertisement adv;
+    gb_mdns_kind previous = rt->mdns_kind;
+    if (gb_mdns_advertisement_from_server(server, port, rt->mdns_ipv4, &adv) &&
+        gb_mdns_service_advertise(rt->mdns, &adv, now)) {
+        rt->mdns_kind = adv.kind;
+        if (adv.kind != previous) {
+            char title[64];
+            char detail[96];
+            snprintf(title, sizeof(title), "发布 %s 服务", adv.service_type);
+            snprintf(detail, sizeof(detail), "%s:%u", adv.instance_name,
+                     (unsigned)adv.port);
+            sample_log(rt, GB_LOG_INFO, "mDNS", title, detail, NULL);
+        }
+    } else {
+        gb_mdns_service_stop(rt->mdns, now);
+        rt->mdns_kind = GB_MDNS_KIND_NONE;
+        if (previous != GB_MDNS_KIND_NONE) {
+            sample_log(rt, GB_LOG_INFO, "mDNS", "停止 mDNS 通告", "", NULL);
+        }
+    }
 }
 
 static void sample_send(void *user, const gb_peer *to, const uint8_t *data, size_t len)
@@ -79,6 +149,7 @@ static void print_usage(const char *program)
            GB_SAMPLE_QR_PAGE_URL ")\n"
            "  --no-window         start with the association window closed\n"
            "  --window SECONDS    association window duration (default 600)\n"
+           "  --no-mdns           disable mDNS advertisement (_ISp/_ISo)\n"
            "  --no-timed          disable timed command validation\n"
            "  --no-auto-report    disable automatic property change reports\n"
            "  --verbose           print debug logs\n"
@@ -200,6 +271,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     const char *qr_page_url = GB_SAMPLE_QR_PAGE_URL;
     bool open_window = true;
     uint32_t window_seconds = 600;
+    bool use_mdns = true;
     bool timed_validation = true;
     bool auto_report = true;
     bool verbose = false;
@@ -237,6 +309,8 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
                 fprintf(stderr, "invalid --window value\n");
                 return 2;
             }
+        } else if (strcmp(arg, "--no-mdns") == 0) {
+            use_mdns = false;
         } else if (strcmp(arg, "--no-timed") == 0) {
             timed_validation = false;
         } else if (strcmp(arg, "--no-auto-report") == 0) {
@@ -342,6 +416,36 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 
     char did_text[24];
     gb_hex_encode(config.did, 11, did_text, false);
+
+    if (use_mdns) {
+        memset(rt.mdns_ipv4, 0, sizeof(rt.mdns_ipv4));
+        (void)parse_ipv4(host, rt.mdns_ipv4);
+        char mdns_error[128];
+        rt.mdns = gb_mdns_service_open(mdns_error, sizeof(mdns_error));
+        if (!rt.mdns) {
+            fprintf(stderr, "warning: mDNS advertisement disabled: %s\n", mdns_error);
+        } else {
+            rt.mdns_dirty = true;
+            sample_mdns_refresh(&rt, server, bound_port);
+        }
+    }
+
+    char advertise_text[160];
+    if (!rt.mdns) {
+        snprintf(advertise_text, sizeof(advertise_text), "%s",
+                 use_mdns ? "(unavailable)" : "disabled (--no-mdns)");
+    } else if (rt.mdns_kind == GB_MDNS_KIND_UNASSOCIATED) {
+        snprintf(advertise_text, sizeof(advertise_text), "%s (%s.%s.local)",
+                 GB_MDNS_SERVICE_UNASSOCIATED, did_text,
+                 GB_MDNS_SERVICE_UNASSOCIATED);
+    } else if (rt.mdns_kind == GB_MDNS_KIND_ASSOCIATED) {
+        snprintf(advertise_text, sizeof(advertise_text), "%s (%s.%s.local)",
+                 GB_MDNS_SERVICE_ASSOCIATED, did_text,
+                 GB_MDNS_SERVICE_ASSOCIATED);
+    } else {
+        snprintf(advertise_text, sizeof(advertise_text), "(none)");
+    }
+
     char passcode_text[14] = "-----------";
     if (config.static_passcode[0]) gb_passcode_format(config.static_passcode, passcode_text);
     char qr[512];
@@ -365,6 +469,7 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
     printf("  passcode   : %s\n", passcode_text);
     printf("  window     : %s (%.0f s)\n", snap.window_open ? "open" : "closed",
            (double)window_seconds);
+    printf("  advertise  : %s\n", advertise_text);
     printf("  credentials: %s\n", rt.has_credentials ? "loaded" : "none (attestation disabled)");
     printf("  QR payload : %s\n", qr[0] ? qr : "(not available)");
     printf("  QR link    : ");
@@ -402,6 +507,10 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
             now = gb_platform_monotonic_ms();
             gb_server_tick(server, now);
             if (device->tick) device->tick(dev, device->user, now);
+            if (rt.mdns) {
+                sample_mdns_refresh(&rt, server, bound_port);
+                gb_mdns_service_poll(rt.mdns, now);
+            }
             if (verbose && now - last_print >= 5000) {
                 last_print = now;
                 gb_server_snapshot_get(server, now, &snap);
@@ -416,6 +525,10 @@ int gb_sample_run(const gb_sample_device *device, int argc, char **argv)
 
     signal(SIGINT, prev_int ? prev_int : SIG_DFL);
     signal(SIGTERM, prev_term ? prev_term : SIG_DFL);
+    if (rt.mdns) {
+        gb_mdns_service_close(rt.mdns);
+        rt.mdns = NULL;
+    }
     gb_device_destroy(dev);
     gb_udp_close(rt.udp);
     if (rt.has_credentials) gb_credentials_free(&rt.credentials);

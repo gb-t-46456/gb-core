@@ -18,6 +18,8 @@
        └─ stack codec / qr / crypto / support runtime
 可选：
   gbudp                          POSIX / Winsock2 UDP socket 适配器
+  gb_mdns_service                mDNS 组播应答器（UDP 5353，_ISp / _ISo）
+  stack mdns                     mDNS 通告描述与 DNS 报文编解码（纯 C99）
 ```
 
 源码按职责分为 `include/`（公开头文件）与 `src/`（实现），并统一按 base / model / stack 三层组织：
@@ -37,12 +39,14 @@
 | 密码学 | `src/stack/crypto/` | SHA-256 / HMAC / HKDF / PBKDF2、AES-128-CCM、P-256 点运算 / ECDH / ECDSA、SPAKE2+、设备凭据与证书链 |
 | 运行时模型视图 | `src/stack/support/gb_runtime.c` | 将 `GbProduct` 树扁平化为紧凑描述符，负责属性默认值、访问与约束校验、严格线上解码、CBOR 本地模型编码 |
 | 配网二维码 | `src/stack/qr/gb_qr.c` | 附录 E.1 载荷、`m` 厂商扩展、CRC16/IH、旧格式兼容解析 |
+| mDNS 通告 | `src/stack/mdns/gb_mdns.c` | 8.1.1.5 通告描述（`_ISp` / `_ISo` TXT、状态推导）与 DNS 查询应答、非请求通告、goodbye 报文编码 |
 | 传输层 | `src/stack/transport/gb_transport.c` | 传输帧编解码、可靠传输（同步、分片、ACK、重传、重组）、不可靠帧透传 |
 | 安全会话 | `src/stack/transport/gb_session.c` | 明文帧编解码、加密帧信封、MsgHeader 混淆、AES-CCM、Nonce/AAD、重放检查 |
 | 设备端编排 | `src/stack/server/` | 对端管理、数据报分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报 |
 | 设备集成 | `src/stack/device/gb_device.c` | 生成设备入口：将 `gb_server` 属性钩子/动作/事件与生成的 `GbProduct` 产品代码相互转换 |
 | 平台适配 | `src/stack/platform/gb_platform.c` | macOS / Linux / Windows / ESP-IDF / 用户自定义钩子 |
 | UDP 适配 | `src/stack/platform/gb_udp.c` | 可选 socket 收发与本地 IPv4 探测 |
+| mDNS 应答器 | `src/stack/platform/gb_mdns_service.c` | 可选 UDP 5353 组播应答、周期通告与 goodbye（随 `gbudp` 构建） |
 
 ## 物模型
 
@@ -125,11 +129,22 @@
 
 `gb_qr_encode` / `gb_server_encode_qr` 输出附录 E.1 `gb=<base64url(表 E.1)>&m=v1.<厂商扩展>`。表 E.1 含 3 字节头（Version/Capability/RFU）、3 字节 VendorID（取自 DID 前 3 字节）、BrandID、ProductInfoQueryID、DescriptionCode、11 位 E.1.7 静态口令、可选 ManufacturerData 与 2 字节小端 CRC16/IH。`gb_qr_parse` 兼容独立载荷、HTTPS fragment、`gb://?...` 与旧版 `gb-t-46456://add?v=1|2`。
 
+### mDNS 通告
+
+第 1 部分 8.1.1.5 的发现/通告由纯 C99 报文层 `gb_mdns` 与可选 socket 应答器 `gb_mdns_service` 组成，状态与字段对齐 `gb-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 与 `GBMDNSAdvertisement`：
+
+- **状态推导**：`gb_mdns_advertisement_from_server()` 读取 `gb_server` 快照：`acl_count > 0` → `GB_MDNS_KIND_ASSOCIATED`（`_ISo._udp`）；否则 `window_open` → `GB_MDNS_KIND_UNASSOCIATED`（`_ISp._udp`）；否则返回 false（`GB_MDNS_KIND_NONE`）。`gb_server` 不新增回调，由应用在状态变化（或每轮比较快照）时重新调用并交给应答器。
+- **名字**：实例名 = DID 22 位小写十六进制；主机名 = DID 后 6 字节 12 位小写十六进制 + `.local`；服务类型 `_ISp._udp` / `_ISo._udp`，应答中拼成 `_ISp._udp.local` 等全名。
+- **TXT**：按 RFC 6763 §6 长度前缀编码。`_ISp` 依次为 `Version`（`broadcast_version`）、`DeviceID`、`BrandID`、`CategoryID`、`DescriptionCode`、`Capability`（`config.capability`）、`ProductInfoQueryID`，以及非空时追加的 `ExtendData`（截断至 64 字符）；`_ISo` 依次为 `Version`、`Capability`（`config.associated_capability`）、`ProductInfoQueryID`、`ModelID`（小写 hex）、`HeartbeatPeriod`。
+- **应答规则**：查询名比较不区分大小写，忽略 class 的 QU 位；拒绝 QR=1、非标准 opcode、QDCOUNT=0 与畸形/截断名称（压缩指针带循环与长度检查）。服务全名 PTR/ANY → PTR（answer）+ SRV/TXT/A（additional）；实例全名 SRV → SRV（+ TXT 若 ANY）+ A；TXT → TXT + A；主机名 A/ANY → A；`_services._dns-sd._udp.local` PTR/ANY → 服务类型 PTR（answer name = 元查询名）。输出报文 ID=0、flags `0x8400`（QR+AA），名称不压缩；PTR/META class 1，SRV/TXT/A class `0x8001`（cache-flush），TTL 120 秒；`ipv4` 全 0 时省略 A 记录。多个问题去重后合并应答；缓冲区不足返回 0。
+- **通告与 goodbye**：`gb_mdns_encode_announcement()` 输出 PTR、SRV、TXT、A 四条 answer（TTL 120）；`gb_mdns_encode_goodbye()` 结构相同但 TTL=0。
+- **socket 应答器**（`gbudp`，`GB_BUILD_UDP=OFF` 时不构建）：打开 UDP socket 并 `SO_REUSEADDR`（有 `SO_REUSEPORT` 时同时启用）绑定 5353，`IP_MULTICAST_TTL=255`、`IP_MULTICAST_LOOP=1`，用 `getifaddrs` 对全部 UP|MULTICAST IPv4 接口加入 224.0.0.251（枚举失败回退 `INADDR_ANY`），socket 设为非阻塞。`gb_mdns_service_advertise()` 在通告内容变化时先对旧通告发 goodbye，随后立即通告、1 秒后重发，并每 60 秒周期通告；`gb_mdns_service_poll()` 非阻塞排空最多 16 条查询并应答，再执行定时通告；`gb_mdns_service_stop()` 与 `gb_mdns_service_close()` 发送 goodbye。不处理 legacy unicast 与 IPv6 AAAA。
+
 ## 示例设备
 
 每个示例目录包含：`model.json`（物模型源文件）、`gen/device/c/`（生成的 `GbProduct` 产品代码与处理器）、`product_impl.c`（实现生成契约中的属性/动作函数并维护设备状态）与 `main.c`（装配产品工厂 `GbProduct_Create`、`setup` 与 `tick`）。
 
-`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口；先创建临时产品实例并通过 `gb_server_config_init_from_product()` 读取模型元数据初始化配置，再通过 `gb_device_create()` 一次性创建设备（`gb_server` + 生成产品代码），调用设备 `setup` 并 `gb_device_sync_properties()` 初始化模型值，打印设备信息，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_device *, user, now_ms)`；退出时调用 `gb_device_destroy()` 同时释放 server。应用局部状态变化时调用 `gb_device_notify_property()`，生成的事件函数使用 `gb_device_product(device)` 发送。
+`samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口；先创建临时产品实例并通过 `gb_server_config_init_from_product()` 读取模型元数据初始化配置，再通过 `gb_device_create()` 一次性创建设备（`gb_server` + 生成产品代码），调用设备 `setup` 并 `gb_device_sync_properties()` 初始化模型值，打开可选 mDNS 应答器并发布当前通告，打印设备信息，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_device *, user, now_ms)` → mDNS 状态刷新与 `gb_mdns_service_poll`；退出时先 `gb_mdns_service_close()` 发送 goodbye，再调用 `gb_device_destroy()` 同时释放 server。应用局部状态变化时调用 `gb_device_notify_property()`，生成的事件函数使用 `gb_device_product(device)` 发送。`--no-mdns` 关闭 mDNS 通告，5353 绑定失败时只输出 warning。状态回调与每轮快照比较共同触发 `sample_mdns_refresh()`，按 `gb_mdns_advertisement_from_server()` 结果调用 `advertise` 或 `stop`，切换时打印 `[mDNS]` 日志。
 
 `samples/common/gb_sample.c` 把 `gb_qr_encode()` 生成的附录 E.1 payload 做 URL 编码后打印为网页链接（`QR link`），默认指向 `https://gb-t-46456.github.io/gb-core/qrcode.html?data=...`，可用 `--qr-url URL` 覆盖页面地址；交互式终端（非 `TERM=dumb`）输出 OSC 8 可点击链接。`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，从 `?data=` 或 `#data=` 读取 payload，在浏览器本地生成 SVG 二维码：内置 QR Code Model 2 编码器采用字节模式、ECC M、版本 1~8、最多 152 字节、4 模块静区并自动选择掩码，不依赖第三方库或外部接口；缺少参数或数据过长时显示错误。`site/index.html` 是站点首页，提供 C 版本协议栈的实现介绍、架构说明、快速开始、集成与移植指南以及文档链接；`.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时将 `site/` 部署到 GitHub Pages。这些网页仅用于项目介绍与示例配网辅助，不进入 `gbcore`/`gbdevice` 或嵌入式固件构建。
 
@@ -139,6 +154,7 @@
 - `tests/test_crypto.c`：SHA-256 / HMAC / HKDF / PBKDF2 已知向量、RFC 3610 AES-CCM、P-256 点与 ECDH、SPAKE2+、凭据解析与 Attestation 签名。
 - `tests/test_transport.c`：传输帧编解码、可靠传输同步/分片/ACK/重传/重组、会话加密帧加解密与重放。
 - `tests/test_stack.c`：用内存回环队列替代 UDP socket，驱动真实 `gb_server` 完成端到端流程与异常分支；通过 `GbProduct` 构造模型描述并故意放大配合较小的 `max_rx_buf` 以验证本地模型分段，同时保证足以容纳 Attestation 响应。
+- `tests/test_mdns.c`：验证 `_ISp` / `_ISo` TXT 字段与顺序、ExtendData 为空与超长截断、状态推导与 `gb_server_set_acl` / 窗口开关 / 恢复出厂切换、PTR/SRV/TXT/A/ANY 与元查询应答、QU 位与大小写、压缩指针与去重、截断/畸形/容量不足输入、无 IPv4 时省略 A 记录、通告与 goodbye 的 TTL；仅链接 `gbcore`，不依赖 UDP socket。
 - `tests/test_device.c`：通过 `gb_device_create()` 将生成照明产品代码、`gbdevice` 与真实 `gb_server` 组合，验证初始属性同步、getter/setter 钩子、动作处理器与 `gb_device_notify_property()` 经生成产品回写 GB 模型的链路，以及 gb_device 同时拥有并销毁 server。
 
 测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若工作区存在 `gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。

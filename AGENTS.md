@@ -7,7 +7,7 @@
 本仓库是 GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）**设备端协议栈**的跨平台 C99 实现：
 
 - 目标平台：macOS / Windows / Linux、RTOS 与 MCU（ESP32 等）；协议核心只依赖 C99 标准库与可替换的 `gb_platform` 适配层。
-- 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配；其他网络栈直接调用 `gb_server_handle_datagram()`。
+- 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配与 mDNS 应答器（UDP 5353，`_ISp._udp` / `_ISo._udp`）；其他网络栈直接调用 `gb_server_handle_datagram()`。
 - 提供四个示例设备（调光照明、智能插座、温湿度传感器、电动窗帘），物模型以 `samples/<name>/model.json` 描述，由 `gen.sh` / `gen.bat`（包装 `tools/generate_samples.py`）调用 `gb-device-generator` 生成完整 `GbProduct` 产品代码（`gen/device/c/`），示例只实现生成契约中的读属性、写属性、动作与设备行为。
 - 设备集成只有“生成设备代码 + `gbdevice`”这一条路径：`gb_device_create()` 创建并绑定协议栈与生成产品代码，开发者只需实现 `impl/product_impl.h` 的读写动作函数。
 - 仓库源码自包含：公开头文件统一在 `include/gbcore/`（base / model / stack，内部子目录与 `src/` 一一对应），实现源码在 `src/base/`、`src/model/`、`src/stack/`；不依赖外部子模块或第三方运行时，命名统一以 `gb_` / `Gb` 开头。
@@ -30,24 +30,26 @@
 ```
 include/gbcore/base/    基础库公开头文件（gb_base.h 总头文件；ret / buffer / container / json / log / portable / string）
 include/gbcore/model/   物模型对象框架公开头文件（gb_model.h 总头文件；device / operation / product / xid）
-include/gbcore/stack/   公开协议 C API（codec / crypto / device / platform / qr / server / transport）
+include/gbcore/stack/   公开协议 C API（codec / crypto / device / mdns / platform / qr / server / transport）
 src/base/               内置基础库（ret / buffer / container / json / log / portable / string）
 src/model/              物模型对象框架实现（device / operation / product / xid）
 src/stack/codec/        gb_codec.c：字节序、变长长度、TLV/TLV8、属性值线上编解码、CBOR
 src/stack/crypto/       SHA-256/HMAC/HKDF/PBKDF2、AES-128-CCM、P-256、SPAKE2+、凭据
 src/stack/qr/           gb_qr.c：附录 E.1 配网二维码、CRC16/IH、旧格式兼容
+src/stack/mdns/         gb_mdns.c：8.1.1.5 mDNS 通告描述（_ISp/_ISo TXT）与 DNS 应答/通告/goodbye 报文编解码（纯 C99，无 socket）
 src/stack/transport/    gb_transport.c 可靠传输；gb_session.c 安全会话帧
 src/stack/server/       gb_server.c 核心与传输整合；gb_server_association.c 关联；
                         gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务
 src/stack/support/      gb_runtime.c：GbProduct → 运行时描述符、校验、严格解码、CBOR 模型编码
 src/stack/device/       gb_device.c：生成设备入口（gb_server + GbProduct 生成产品代码，目标 gbdevice）
-src/stack/platform/     gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器
-samples/                四个示例设备（model.json + gen/device/c/ 生成代码 + product_impl.c + main.c）与共享运行器（打印二维码网页链接）
+src/stack/platform/     gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器；
+                        gb_mdns_service.c 可选 mDNS 组播应答器（UDP 5353，随 gbudp 构建）
+samples/                四个示例设备（model.json + gen/device/c/ 生成代码 + product_impl.c + main.c）与共享运行器（打印二维码网页链接、发布 mDNS 通告）
 site/                   GitHub Pages 静态站点：index.html 项目介绍与开发者指南；qrcode.html + qrcode.js 客户端生成二维码
 .github/workflows/      pages.yml：push 到 main / 手动触发时部署 site/ 到 GitHub Pages
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成 GbProduct 设备代码
 gen.sh / gen.bat        重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
-tests/                  test_codec / test_crypto / test_transport / test_stack / test_device
+tests/                  test_codec / test_crypto / test_transport / test_stack / test_mdns / test_device
 ```
 
 ## 协议实现要点（避免踩坑）
@@ -61,6 +63,7 @@ tests/                  test_codec / test_crypto / test_transport / test_stack /
 - **本地模型**：请求 `JobID u32 LE | Offset u32 LE`；首段响应带 `RetCode | 存储形式 | SHA256 | Segment`；分段 `JobID4 | TotalSize4 | Offset4 | SegLen2 | Data`。响应分段大小受对端 `max_rx_buf` 约束。
 - **CBOR**：数字字符串 key 按无符号整数编码（`"2"` → `0x02`），排序时数字 key 在前、其余字符串按 `strcmp`；测试断言已按此语义校验。
 - **配网二维码**：附录 E.1 能力位 2 与 5 同时置位；口令来源 `0x03 scanProductQR`；No-OOB 禁止携带；`m` 厂商扩展 `v1.` 承载 DID 后 8 字节、地址、端口。实现约定见 `gb_qr.c` 与 `gb-core-swift/doc/PAIRING_QR.md`。
+- **mDNS 通告（8.1.1.5）**：状态规则与 Swift `refreshAdvertisement()` 一致：ACL 非空 → `_ISo._udp.local`（已关联）；否则配置关联窗口打开 → `_ISp._udp.local`（未关联）；否则不通告。实例名 = DID 22 位小写十六进制，主机名 = DID 后 6 字节 12 位小写十六进制 + `.local`。TXT 键按第 1 部分表 8-1-5 / 8-1-6：`_ISp` 含 `Version`、`DeviceID`、`BrandID`、`CategoryID`、`DescriptionCode`、`Capability`（`config.capability`）、`ProductInfoQueryID` 与可选 `ExtendData`（≤64 字符）；`_ISo` 含 `Version`、`Capability`（`config.associated_capability`）、`ProductInfoQueryID`、`ModelID`（hex 小写）、`HeartbeatPeriod`。TTL 120 秒（≥120），SRV/TXT/A 带 cache-flush 位；应答 PTR 查询带 PTR（answer）+ SRV/TXT/A（additional），`_services._dns-sd._udp.local` 元查询返回服务类型 PTR；通告为 PTR/SRV/TXT/A 四条，goodbye 时 TTL=0；本机 IPv4 全 0 时不发 A 记录。核心 `gb_mdns.c` 无 socket，`gbudp` 中的 `gb_mdns_service.c` 负责 5353 组播（`SO_REUSEADDR`+`SO_REUSEPORT`，启动立即通告、1 秒后重发、每 60 秒周期重发，切换/停止/关闭发 goodbye）。
 - **配置关联**：PBKDFParamReq 35 字节；上下文 `SHA256("<GB IISH PAKE V1>" || 请求载荷 || 完整响应载荷)`。静态口令使用配置 salt/iterations；动态口令每次新 salt、iter=1；No-OOB 固定参数。AttestReq 使用 `i2rKey`、nonce `0x41||0x00[11]`、明文 `Nonce16 | CertChainFlag1`、MIC8；无凭据返回 `GB_ASSOC_CERT_NOT_FOUND(0x0F)` 且不计失败次数。Provision 使用 `HKDF(kae[16..31], salt=kae[0..31], info="provision")` 派生 LTK / SK。
 - **业务返回与 ACL**：读只读/只写属性按反馈码返回；无控制权限的写请求返回失败并附 `UNAUTHORIZED` 失败项；ACL 查询/删除需要全部权限。
 - **平台**：`gb_platform_random` 失败兜底仅用于桌面测试，MCU 必须实现硬件/系统 RNG。
@@ -87,6 +90,7 @@ ctest --test-dir build-sanitize --output-on-failure
 - `test_crypto`：SHA-256/HMAC/HKDF/PBKDF2、RFC 3610 AES-CCM、P-256、SPAKE2+、凭据解析与签名。
 - `test_transport`：传输帧编解码、可靠传输同步/分片/重传/重组、会话帧加解密与重放。
 - `test_stack`：UDP 数据报回环下的完整设备流程与异常分支（产品信息、本地模型分段、关联/Attestation/Provision、ACL/窗口、会话、属性/动作/事件、心跳、恢复出厂）；若检测到 `../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json` 会自动启用凭据相关断言（编译宏 `GB_TEST_CREDENTIALS_JSON`）。
+- `test_mdns`：mDNS 通告描述（`_ISp` / `_ISo` TXT 字段、状态切换、ExtendData 截断）与 DNS 报文编解码（PTR/SRV/TXT/A/ANY 查询应答、元查询、大小写与 QU 位、压缩指针、畸形与截断输入、输出容量、通告与 goodbye TTL）；仅链接 `gbcore`，不依赖 socket。
 - `test_device`：通过 `gb_device_create()` 编译并连接生成照明产品的 `GbProduct` 代码，验证初始属性同步、getter/setter 钩子、动作处理器、`gb_device_notify_property()` 回写 GB 模型以及 gb_device 释放其拥有的 server。
 
 示例冒烟运行：
@@ -96,5 +100,7 @@ ctest --test-dir build-sanitize --output-on-failure
 ```
 
 示例启动时默认打印附录 E.1 二维码网页链接（`--qr-url URL` 可覆盖基础地址），交互式终端输出 OSC 8 可点击链接；网页 `site/qrcode.html?data=...`（也支持 `#data=...`）在浏览器本地生成二维码，不加载第三方资源。站点首页 `site/index.html` 提供 C 协议栈实现介绍、架构、构建测试、集成、物模型生成与移植文档，二者均由 `pages.yml` 部署。
+
+示例运行器在 `gbudp` 可用时默认打开 mDNS 应答器（UDP 5353；`--no-mdns` 关闭），启动 banner 打印 `advertise` 行（`_ISp._udp` / `_ISo._udp` / `(none)` / `disabled`），状态变化（窗口开关、ACL 增删、恢复出厂）时自动切换通告并输出 `[mDNS]` 日志；macOS 可用 `dns-sd -B _ISp._udp local` 验证。
 
 开发时注意 warnings-as-errors 与 `-Wconversion` / `-Wsign-conversion` 等严格告警；新增核心源文件需加入顶层 `CMakeLists.txt` 的 `GB_CORE_SOURCES`（`gb_device.c` 属于独立的 `gbdevice` 目标）。

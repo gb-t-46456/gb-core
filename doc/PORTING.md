@@ -55,7 +55,7 @@ target_compile_definitions(my_device PRIVATE GB_PLATFORM_USER)
 ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中：
 
 - 头文件路径加入 `include`（公共头文件位于 `include/gbcore/` 下的 base / model / stack 命名空间，内部子目录与 `src/` 一一对应）；
-- `gbcore` 源码加入 `src/base/`、`src/model/` 与 `src/stack/`（不含 `src/stack/device/gb_device.c` 与 `src/stack/platform/gb_udp.c`）；
+- `gbcore` 源码加入 `src/base/`、`src/model/` 与 `src/stack/`（不含 `src/stack/device/gb_device.c`、`src/stack/platform/gb_udp.c` 与 `src/stack/platform/gb_mdns_service.c`）；
 - 设备集成再加入 `src/stack/device/gb_device.c` 与对应 `samples/<name>/gen/device/c/` 生成源码（含 `product/definition/`、`product/handler/`、`impl/` 与 `ProductCreate.c`）；
 - 或者先用 CMake 交叉编译为静态库再链接进固件。
 
@@ -130,13 +130,24 @@ for (;;) {
 
 也可以把收包放在独立网络任务中，但需要保证 `gb_server_handle_datagram`、`gb_server_tick` 与 `gb_device_notify_property` 等调用不会被并发执行（用互斥锁或消息队列串行化到同一任务）。设备业务只实现 `impl/product_impl.h` 中的读属性、写属性与动作函数，不需要调用 `gb_server_create()`、属性钩子或动作处理器注册接口。
 
+### mDNS 通告（可选）
+
+第 1 部分 8.1.1.5 的 mDNS 通告分两层，MCU 可按平台能力选择：
+
+- **纯报文层（`gbcore`，始终可用）**：`include/gbcore/stack/mdns/gb_mdns.h` 不依赖 socket，`GB_BUILD_UDP=OFF` 时也会编译。
+  - `gb_mdns_advertisement_from_server(server, bound_port, ipv4, &adv)` 按 server 状态生成通告描述（ACL 非空 → `_ISo._udp`；否则窗口打开 → `_ISp._udp`；否则返回 false，无需通告）；`adv.txt` 已是按 RFC 6763 编码的 TXT RDATA。
+  - 应用收到发往组播组 `224.0.0.251:5353` 的 DNS 查询时调用 `gb_mdns_encode_response(&adv, query, len, out, sizeof(out))`，返回长度 > 0 时组播回复。
+  - 状态变化时用 `gb_mdns_encode_announcement()` 发送非请求通告，撤回时用 `gb_mdns_encode_goodbye()`（TTL=0）；建议启动立即通告、1 秒后再发一次、之后每 60 秒重发（TTL 为 120 秒），并自行维护发送定时器。
+- **socket 应答器（`gbudp`，仅 POSIX / Winsock2）**：`include/gbcore/stack/platform/gb_mdns_service.h` 封装了 UDP 5353 绑定（`SO_REUSEADDR`，系统支持时加 `SO_REUSEPORT` 与系统 mDNS 共存）、224.0.0.251 组播加入、非阻塞查询应答与周期通告。lwIP / ESP-IDF 等环境不要编译 `gb_mdns_service.c`；如 lwIP 开启 `LWIP_MDNS_RESPONDER`，也可以复用 `gb_mdns_advertisement_from_server()`/`gb_mdns_encode_*()` 生成 TXT 与报文内容，由 lwIP 或自建 UDP 组播收发。
+- 设备应用需要维护 mDNS 状态刷新：`gb_server` 不提供 ACL/窗口变化回调，可在主循环比较 `gb_server_snapshot_get()` 的 `window_open`/`acl_count`（或依赖 `--no-window` 等自身状态机）后重新生成通告并调用 `advertise` / `stop`。
+
 ## 3. 内存与资源
 
 - 本实现使用标准 C 堆分配（`src/base/portable/gb_alloc.c` 的 `gb_calloc` / `gb_free` 封装 `malloc` / `calloc` / `realloc` / `free`，凭据 JSON 解析使用 `src/base/json/` 的内置 JSON 模块）。移植时需提供足够堆空间，或按需裁剪功能。
 - 每个服务端的对端上下文上限为 `GB_SERVER_MAX_PEERS`（默认 8），会话上限 `GB_SERVER_MAX_SESSIONS`（8），ACL 记录上限默认 32（可配置），动作处理器上限 16（`GB_SERVER_MAX_ACTION_HANDLERS`）。
 - 可靠传输默认单消息最大 65535 字节、接收缓冲 8192 字节、重组缓冲按消息动态分配；MCU 上可调小 `gb_reliable_config.max_rx_buf`（注意本地模型与 Attestation 证书链响应需要足够大的接收缓冲区，例如带完整证书链的 Attestation 响应约 942 字节）。
 - 生成的 `GbProduct` 产品树在设备创建时由 `GbProduct_Create()` 动态分配（每个服务/属性/动作/值列表/范围各占堆内存），`gb_server` 还会派生紧凑的运行时模型描述符与属性值存储；`gb_device_destroy()` 会一并释放。资源紧张的设备应通过精简 `model.json`、调整接收缓冲与并发上限来控制内存。
-- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成的 `gen/device/c/**` C 源码随仓库保存；MCU 构建只需编译 `src/base/`、`src/model/`、`src/stack/`（不含 `gb_udp.c`）、`src/stack/device/gb_device.c` 与对应 `samples/<name>/gen/device/c/**`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。设备集成统一使用生成代码 + `gb_device`。
+- `gb-device-generator`、`tools/generate_samples.py`（以及入口脚本 `gen.sh` / `gen.bat`）只在开发主机上运行，生成的 `gen/device/c/**` C 源码随仓库保存；MCU 构建只需编译 `src/base/`、`src/model/`、`src/stack/`（不含 `gb_udp.c`、`gb_mdns_service.c`）、`src/stack/device/gb_device.c` 与对应 `samples/<name>/gen/device/c/**`，不要把 Node.js、`gb-device-generator` 或 Python 带入固件运行时。设备集成统一使用生成代码 + `gb_device`。
 - 示例运行器、UDP 适配器与测试不参与嵌入式固件构建，可以通过 CMake 选项关闭（`GB_BUILD_SAMPLES=OFF`、`GB_BUILD_TESTS=OFF`、`GB_BUILD_UDP=OFF`、`GB_INSTALL=OFF`）。`samples/common/` 中的共享运行器（含二维码网页链接输出）只用于开发主机上的示例程序；`site/` 下的项目介绍页与二维码页面仅由 GitHub Pages 静态托管，核心库与 `gbdevice` 均不依赖它们。
 
 ## 4. 凭据与 Attestation
@@ -152,6 +163,7 @@ for (;;) {
 - [ ] 提供可靠的 CSPRNG（不要依赖桌面兜底伪随机）。
 - [ ] 提供毫秒级单调时钟，并在主循环/定时任务中定期调用 `gb_server_tick()`。
 - [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
+- [ ] 若设备需要无屏局域网发现：在目标网络栈上接入 mDNS（MCU 复用 `gb_mdns_encode_*()` + 自建 UDP 组播收发；桌面可用 `gbudp` 的 `gb_mdns_service`），并验证 `_ISp._udp` / `_ISo._udp` 的发布、切换与 goodbye。
 - [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
 - [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认固件工程包含 `src/base/`、`src/model/`、`src/stack/` 与生成的 `gen/device/c/**`。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。

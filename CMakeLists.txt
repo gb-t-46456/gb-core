@@ -121,6 +121,7 @@ set(GB_CORE_SOURCES
         src/stack/crypto/gb_credentials.c
         src/stack/codec/gb_codec.c
         src/stack/qr/gb_qr.c
+        src/stack/mdns/gb_mdns.c
         src/stack/transport/gb_transport.c
         src/stack/transport/gb_session.c
         src/stack/support/gb_runtime.c
@@ -184,7 +185,9 @@ gb_apply_warnings(gbdevice)
 # Optional UDP socket adapter (POSIX sockets / Winsock2). MCU and RTOS targets
 # can omit this module and feed gb_server_handle_datagram() from their own stack.
 if(GB_BUILD_UDP)
-    add_library(gbudp src/stack/platform/gb_udp.c)
+    add_library(gbudp
+            src/stack/platform/gb_udp.c
+            src/stack/platform/gb_mdns_service.c)
     add_library(gbcore::udp ALIAS gbudp)
     set_target_properties(gbudp PROPERTIES
             EXPORT_NAME udp

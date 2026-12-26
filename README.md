@@ -9,6 +9,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **编解码**：字节序、变长长度、业务 TLV / 嵌套 TLV / TLV8、属性值线上格式、CBOR（本地模型）。
 - **密码学**：SHA-256、HMAC、HKDF、PBKDF2、AES-128-CCM、P-256（ECDH / ECDSA）、SPAKE2+、设备凭据与证书链。
 - **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容旧版 `gb://` 与 `gb-t-46456://add`。
+- **mDNS 通告（8.1.1.5）**：`gbcore` 内置纯 C99 的 DNS-SD 报文编解码（`_ISp._udp` 未关联 / `_ISo._udp` 已关联，TXT 字段与设备状态规则与 `gb-core-swift` 一致）；可选 `gbudp` 应答器在 UDP 5353 应答 PTR/SRV/TXT/A 查询，启动通告、周期重发与 goodbye 撤销。
 - **物模型与代码生成**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 生成完整的 `GbProduct` 产品模型代码（`samples/<name>/gen/device/c/`）；`GbProduct` 树同时保存全部协议元数据，运行时校验与 CBOR 本地模型查询直接由它派生。
 - **单一设备集成路径**：`gbdevice`（公开头文件 `gbcore/stack/device/gb_device.h`）通过 `gb_device_create()` 创建协议栈并绑定生成的产品代码；开发者只需在 `product_impl.c` 中实现 `impl/product_impl.h` 声明的读属性、写属性与执行方法。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
@@ -22,7 +23,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 include/               公开头文件（gbcore 命名空间，子目录与 src 一一对应）
   gbcore/base/           基础库（gb_base.h 总头文件；ret / buffer / container / json / log / portable / string）
   gbcore/model/          物模型对象框架（gb_model.h 总头文件；device / operation / product / xid）
-  gbcore/stack/          协议栈与设备集成公开头文件（codec / crypto / device / platform / qr / server / transport）
+  gbcore/stack/          协议栈与设备集成公开头文件（codec / crypto / device / mdns / platform / qr / server / transport）
 src/                   源码实现
   base/                  基础库实现（ret / buffer / container / json / log / portable / string）
   model/                 物模型对象框架实现（device / operation / product / xid）
@@ -30,17 +31,18 @@ src/                   源码实现
     codec/               字节序、变长长度、TLV/TLV8、值编解码、CBOR
     crypto/              SHA-256/HMAC/HKDF/PBKDF2、AES-CCM、P-256、SPAKE2+、凭据
     qr/                  附录 E.1 配网二维码编解码
+    mdns/                8.1.1.5 mDNS 通告描述与 DNS 应答/通告/goodbye 报文编解码（纯 C99，无 socket）
     transport/           传输帧与可靠传输、安全会话帧
     server/              设备端服务编排（关联、会话、ACL、产品信息、业务）
     device/              gb_device.c：生成设备入口（gb_server + 生成 GbProduct）
     support/             内部运行时模型视图（GbProduct → 紧凑描述符、校验、CBOR）
-    platform/            跨平台平台适配与可选 UDP socket 模块
+    platform/            跨平台平台适配、可选 UDP socket 模块与 mDNS 组播应答器（gbudp）
 samples/               四个示例设备：model.json、生成代码 gen/device/c/、手写 product_impl.c / main.c
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成 GbProduct 设备代码
 gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
 site/                  GitHub Pages 静态站点：index.html（协议栈介绍与使用指南）与 qrcode.html / qrcode.js（浏览器本地生成二维码）
 .github/workflows/     pages.yml：push 到 main 时部署 site/ 到 GitHub Pages
-tests/                 CTest 测试套件（codec / crypto / transport / stack / device）
+tests/                 CTest 测试套件（codec / crypto / transport / stack / mdns / device）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
 ```
@@ -76,7 +78,7 @@ ctest --test-dir build-sanitize --output-on-failure
 | `BUILD_SHARED_LIBS` | `OFF` | 构建共享库 |
 | `GB_BUILD_TESTS` | 顶层工程时为 `ON` | 构建 `tests/` |
 | `GB_BUILD_SAMPLES` | 顶层工程时为 `ON` | 构建四个示例设备 |
-| `GB_BUILD_UDP` | `ON` | 构建 POSIX/Winsock UDP 适配器 `gbudp` |
+| `GB_BUILD_UDP` | `ON` | 构建 POSIX/Winsock UDP 适配器 `gbudp`（含可选 mDNS 应答器 `gb_mdns_service`） |
 | `GB_ENABLE_SANITIZERS` | `OFF` | 库、测试与示例启用 ASan/UBSan |
 | `GB_WARNINGS_AS_ERRORS` | `OFF` | 警告视为错误 |
 | `GB_INSTALL` | 顶层工程时为 `ON` | 生成安装与 `find_package(gbcore)` 规则 |
@@ -126,13 +128,16 @@ ctest --test-dir build-sanitize --output-on-failure
 --qr-url URL        二维码网页地址（默认 https://gb-t-46456.github.io/gb-core/qrcode.html）
 --no-window         启动时关闭配置关联窗口
 --window SECONDS    配置关联窗口时长（默认 600 秒）
+--no-mdns           关闭 mDNS 通告（默认开启，仅 gb_udp 可用时生效）
 --no-timed          关闭定时命令校验
 --no-auto-report    关闭属性变化自动上报
 --verbose           输出调试日志与周期状态
 --help              显示帮助
 ```
 
-启动 banner 会打印物模型类型 URN、DID、地址、口令、`QR payload` 与 `QR link`。`QR link` 指向 `qrcode.html` 并携带 URL 编码后的附录 E.1 payload；交互式终端会额外输出 OSC 8 可点击链接。点击链接后由浏览器本地生成可扫描的二维码，页面同时支持 `?data=` 与 `#data=` 两种参数形式。自动探测多网卡地址可能选错，需确保 `--host` 是控制端可访问的局域网地址（`127.0.0.1` 会在 banner 中提示）。
+启动 banner 会打印物模型类型 URN、DID、地址、口令、`advertise`、`QR payload` 与 `QR link`。`advertise` 显示当前 mDNS 通告状态（`_ISp._udp (<DID>._ISp._udp.local)`、`_ISo._udp (...)`、`(none)`、`disabled (--no-mdns)` 或 `(unavailable)`）。`QR link` 指向 `qrcode.html` 并携带 URL 编码后的附录 E.1 payload；交互式终端会额外输出 OSC 8 可点击链接。点击链接后由浏览器本地生成可扫描的二维码，页面同时支持 `?data=` 与 `#data=` 两种参数形式。自动探测多网卡地址可能选错，需确保 `--host` 是控制端可访问的局域网地址（`127.0.0.1` 会在 banner 中提示）。
+
+运行示例时会默认在 UDP 5353 发布 mDNS 通告：启动（配置关联窗口打开、无 ACL）发布 `_ISp._udp`；完成关联或 ACL 非空后切换为 `_ISo._udp`；窗口关闭且无 ACL 时发送 goodbye 并停止通告；恢复出厂后按新窗口状态重新发布。macOS 可用 `dns-sd -B _ISp._udp local` 或 `dns-sd -L <DID> _ISp._udp local` 查看；`--no-mdns` 可关闭通告，端口 5353 绑定失败时只打印 warning，不影响协议服务。
 
 ### 网页二维码
 
@@ -155,6 +160,47 @@ https://gb-t-46456.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
 各示例目录结构一致：`model.json` 为物模型源文件，`gen/device/c/` 为生成代码，`product_impl.c` 实现生成的属性/动作契约与设备状态，`main.c` 仅装配产品工厂与回调。共享运行器先创建产品实例读取模型元数据以初始化 `gb_server_config`，再通过 `gb_device_create()` 一次性创建服务器与生成设备，调用 `setup`、同步初始属性，再把 `gb_device *` 传给 `tick` 回调；退出时调用 `gb_device_destroy()` 同时释放服务器。启动时还会打印附录 E.1 配网二维码网页链接，点击后在浏览器中显示二维码。
 
 无凭据模式下协议栈仍可完成普通关联与会话，但不会响应证书链签名（Attestation）；传入 `--credentials` 后启用。
+
+## mDNS 通告
+
+第 1 部分 8.1.1.5 的局域网发现使用 mDNS/DNS-SD：
+
+- 未关联且配置关联窗口打开：发布 `_ISp._udp.local`；已关联（ACL 非空）：发布 `_ISo._udp.local`；窗口关闭且无 ACL：不通告。该状态规则与 `gb-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 一致。
+- 实例名为 22 位小写十六进制 DID（`<DID>._ISp._udp.local`），主机名为 DID 后 6 字节的 12 位小写十六进制加 `.local`。
+- `_ISp` TXT：`Version`、`DeviceID`、`BrandID`、`CategoryID`、`DescriptionCode`、`Capability`、`ProductInfoQueryID`，`config.extend_data` 非空时追加 `ExtendData`（≤64 字符）；`_ISo` TXT：`Version`、`Capability`、`ProductInfoQueryID`、`ModelID`（小写 hex）、`HeartbeatPeriod`。记录 TTL 120 秒（≥120），SRV/TXT/A 带 cache-flush 位。
+- 应答 PTR/SRV/TXT/A/ANY 查询与 `_services._dns-sd._udp.local` 服务枚举元查询；启动与状态变化时发送非请求通告（PTR/SRV/TXT/A），之后每 60 秒重发，切换或停止时发送 TTL=0 的 goodbye。
+
+核心报文层位于 `gbcore`（`include/gbcore/stack/mdns/gb_mdns.h`，纯 C99、无 socket，`GB_BUILD_UDP=OFF` 时仍可用）：
+
+```c
+#include "gbcore/stack/mdns/gb_mdns.h"
+
+gb_mdns_advertisement adv;
+if (gb_mdns_advertisement_from_server(server, bound_port, ipv4, &adv)) {
+    /* adv.kind 为 GB_MDNS_KIND_UNASSOCIATED / ASSOCIATED；kind == NONE 时无需通告。 */
+    uint8_t packet[768];
+    size_t len = gb_mdns_encode_response(&adv, query, query_len, packet, sizeof(packet));
+    /* len > 0 时把 packet 发往 224.0.0.251:5353；非请求通告用 gb_mdns_encode_announcement，
+       撤销用 gb_mdns_encode_goodbye。 */
+}
+```
+
+可选 socket 应答器位于 `gbudp`（`include/gbcore/stack/platform/gb_mdns_service.h`），绑定 UDP 5353（`SO_REUSEADDR` + 可用时 `SO_REUSEPORT`）、加入 224.0.0.251 组播组并处理查询与定时通告：
+
+```c
+#include "gbcore/stack/platform/gb_mdns_service.h"
+
+char error[64];
+gb_mdns_service *mdns = gb_mdns_service_open(error, sizeof(error));
+/* 状态变化后（如窗口开关、ACL 变更、恢复出厂）： */
+if (kind != GB_MDNS_KIND_NONE)
+    gb_mdns_service_advertise(mdns, &adv, now_ms);
+else
+    gb_mdns_service_stop(mdns, now_ms);
+/* 主循环每次迭代： */
+gb_mdns_service_poll(mdns, now_ms);
+/* 退出时：gb_mdns_service_close(mdns)，会先发送 goodbye。 */
+```
 
 ## 集成方式
 

@@ -102,6 +102,7 @@ void gb_server_config_init(gb_server_config *config)
     config->auto_report_changes = true;
     config->heartbeat_enabled = true;
     config->supports_timed_validation = true;
+    config->netconfig_status_report = false;
     config->max_model_size = GB_DEFAULT_MAX_MODEL_SIZE;
     config->credentials = NULL;
     config->type_urn[0] = '\0';
@@ -143,6 +144,10 @@ void gb_peer_format(const gb_peer *peer, char *out, size_t out_cap)
 {
     if (!out || out_cap == 0) return;
     if (!peer) { out[0] = '\0'; return; }
+    if (peer->bearer == GB_PEER_BEARER_BLE) {
+        snprintf(out, out_cap, "BLE#%u", (unsigned)peer->handle);
+        return;
+    }
     if (!peer->is_ipv6) {
         snprintf(out, out_cap, "%u.%u.%u.%u:%u", peer->address[0], peer->address[1],
                  peer->address[2], peer->address[3], (unsigned)peer->port);
@@ -162,8 +167,18 @@ void gb_peer_format(const gb_peer *peer, char *out, size_t out_cap)
 bool gb_peer_equal(const gb_peer *a, const gb_peer *b)
 {
     if (!a || !b) return false;
+    if (a->bearer != b->bearer) return false;
+    if (a->bearer == GB_PEER_BEARER_BLE) return a->handle == b->handle;
     if (a->is_ipv6 != b->is_ipv6 || a->port != b->port) return false;
     return memcmp(a->address, b->address, sizeof(a->address)) == 0;
+}
+
+void gb_peer_set_ble(gb_peer *peer, uint16_t conn_handle)
+{
+    if (!peer) return;
+    memset(peer, 0, sizeof(*peer));
+    peer->bearer = GB_PEER_BEARER_BLE;
+    peer->handle = conn_handle;
 }
 
 void gb_server_log(gb_server *server, gb_log_level level, const char *category,
@@ -568,6 +583,13 @@ static void handle_business_payload(gb_server *server, const uint8_t *payload,
         case GB_OP_TIMED_ACTION_INVOKE_REQ:
             gb_server_handle_timed_action_invoke(server, data, data_len, reply_did, peer, session);
             break;
+        case GB_OP_NETCONFIG_REQ:
+            gb_server_handle_netconfig_req(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_NETCONFIG_RSP:
+        case GB_OP_NETCONFIG_RESULT:
+            gb_server_log(server, GB_LOG_DEBUG, "业务", "忽略设备侧响应操作码", "", peer);
+            break;
         case GB_OP_SESSION_REQ:
         case GB_OP_SESSION_RSP:
         case GB_OP_SESSION_FINISH:
@@ -626,10 +648,12 @@ static void handle_business_payload(gb_server *server, const uint8_t *payload,
     case GB_OP_SESSION_CLOSE:
     case GB_OP_HEARTBEAT:
     case GB_OP_ASSOC_DELETE_NOTIFY:
+    case GB_OP_NETCONFIG_REQ:
         gb_server_log(server, GB_LOG_WARNING, "安全", "该操作码需要已建立的加密会话，忽略", "", peer);
         break;
     case 0x12u: case 0x14u: case 0x16u: case 0x18u: case 0x1Au:
     case 0x47u: case 0x22u: case 0x24u:
+    case GB_OP_NETCONFIG_RSP: case GB_OP_NETCONFIG_RESULT:
         gb_server_log(server, GB_LOG_DEBUG, "安全", "忽略设备侧响应操作码", "", peer);
         break;
     case 0x59u: case 0x5Bu: case 0x5Eu: case 0x60u: case 0x61u:
@@ -732,6 +756,69 @@ void gb_server_handle_datagram(gb_server *server, const gb_peer *from,
     gb_peer_context *ctx = gb_server_peer_context(server, from);
     if (ctx) gb_reliable_receive(&ctx->transport, &frame, gb_platform_monotonic_ms());
     gb_transport_frame_free(&frame);
+}
+
+static uint32_t ble_mss_for_att_mtu(uint16_t att_mtu)
+{
+    uint32_t mtu = att_mtu < 23u ? 23u : att_mtu;
+    return mtu - 7u; /* Part 1 table 7-1-13: BLE MSS = ATT_MTU - 7 */
+}
+
+void gb_server_handle_ble_frame(gb_server *server, uint16_t conn_handle,
+                                uint16_t att_mtu, const uint8_t *data,
+                                size_t len)
+{
+    if (!server || !data || len == 0) return;
+    gb_peer peer;
+    gb_peer_set_ble(&peer, conn_handle);
+    gb_transport_frame frame;
+    if (!gb_transport_frame_decode(data, len, &frame)) {
+        gb_server_log(server, GB_LOG_DEBUG, "传输", "丢弃无法解析的 BLE 传输帧", "", &peer);
+        return;
+    }
+    gb_peer_context *ctx = gb_server_peer_context(server, &peer);
+    if (ctx) {
+        uint32_t mss = ble_mss_for_att_mtu(att_mtu);
+        if (ctx->transport.config.mss != mss) {
+            char detail[48];
+            snprintf(detail, sizeof(detail), "ATT_MTU %u -> MSS %u",
+                     (unsigned)(att_mtu < 23u ? 23u : att_mtu), (unsigned)mss);
+            gb_server_log(server, GB_LOG_DEBUG, "传输", "更新 BLE 传输 MSS", detail, &peer);
+            ctx->transport.config.mss = mss;
+        }
+        gb_reliable_receive(&ctx->transport, &frame, gb_platform_monotonic_ms());
+    }
+    gb_transport_frame_free(&frame);
+}
+
+void gb_server_ble_disconnected(gb_server *server, uint16_t conn_handle)
+{
+    if (!server) return;
+    gb_peer peer;
+    gb_peer_set_ble(&peer, conn_handle);
+    for (size_t i = 0; i < GB_SERVER_MAX_SESSIONS; i++) {
+        gb_session_state *session = &server->sessions[i];
+        if (session->active && gb_peer_equal(&session->peer, &peer))
+            gb_server_remove_session(server, session, "BLE 连接断开");
+    }
+    if (server->pending_session.active &&
+        gb_peer_equal(&server->pending_session.peer, &peer))
+        gb_server_remove_pending_session(server, "BLE 连接断开");
+    if (server->association.active && gb_peer_equal(&server->association.peer, &peer)) {
+        memset(&server->association, 0, sizeof(server->association));
+        gb_server_log(server, GB_LOG_INFO, "关联", "BLE 连接断开，终止当前配置关联流程", "", &peer);
+        gb_server_notify_state(server);
+    }
+    if (server->cached_attest.valid && gb_peer_equal(&server->cached_attest.peer, &peer))
+        server->cached_attest.valid = false;
+    if (server->cached_provision.valid && gb_peer_equal(&server->cached_provision.peer, &peer))
+        server->cached_provision.valid = false;
+    for (size_t i = 0; i < GB_SERVER_MAX_PEERS; i++) {
+        if (server->peers[i].in_use && gb_peer_equal(&server->peers[i].peer, &peer)) {
+            release_peer_context(&server->peers[i]);
+            break;
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -951,6 +1038,14 @@ void gb_server_set_property_hooks(gb_server *server,
     server->property_getter = getter;
     server->property_setter = setter;
     server->property_user = user;
+}
+
+void gb_server_set_netconfig_callback(gb_server *server,
+                                      gb_server_netconfig_fn fn, void *user)
+{
+    if (!server) return;
+    server->netconfig_fn = fn;
+    server->netconfig_user = user;
 }
 
 /* ------------------------------------------------------------------ */

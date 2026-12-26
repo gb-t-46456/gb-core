@@ -313,6 +313,10 @@ void gb_server_handle_session_finish(gb_server *server, const uint8_t *data,
     slot->rx_msg_id = 0;
     gb_session_cipher_init(&slot->cipher, completed.sk, completed.local_session_id,
                            c_session_id, 1);
+    /* Non-IP bearers (BLE/SLE/SLB) use a 4-byte MIC (Part 1 §8.8.3.3). */
+    if (slot->peer.bearer != GB_PEER_BEARER_IP)
+        gb_session_cipher_set_mic_length(&slot->cipher,
+                                         GB_SESSION_MIC_LENGTH_NON_IP);
 
     memset(pending, 0, sizeof(*pending));
     char detail[96];

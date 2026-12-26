@@ -111,6 +111,24 @@ void gb_session_cipher_init(gb_session_cipher *cipher, const uint8_t session_key
     static const uint8_t info[] = "obfuscation";
     gb_hkdf_sha256(session_key, 16, NULL, 0, info, sizeof(info) - 1,
                    cipher->obfuscation_key, 16);
+    cipher->mic_length = GB_SESSION_MIC_LENGTH;
+}
+
+void gb_session_cipher_set_mic_length(gb_session_cipher *cipher, uint8_t mic_length)
+{
+    if (!cipher) return;
+    if (mic_length != GB_SESSION_MIC_LENGTH &&
+        mic_length != GB_SESSION_MIC_LENGTH_NON_IP)
+        return;
+    cipher->mic_length = mic_length;
+}
+
+static uint8_t session_mic_length(const gb_session_cipher *cipher)
+{
+    if (!cipher) return GB_SESSION_MIC_LENGTH;
+    if (cipher->mic_length == GB_SESSION_MIC_LENGTH_NON_IP)
+        return GB_SESSION_MIC_LENGTH_NON_IP;
+    return GB_SESSION_MIC_LENGTH;
 }
 
 void gb_session_nonce(uint8_t direction, uint8_t session_flag,
@@ -192,13 +210,14 @@ bool gb_session_seal(const gb_session_cipher *cipher,
     uint8_t nonce[12];
     gb_session_nonce(cipher->local_direction, actual_flag,
                      cipher->peer_session_id, msg_id, nonce);
+    uint8_t mic_length = session_mic_length(cipher);
     gb_buf ciphertext;
     gb_buf_init(&ciphertext);
-    bool ok = gb_buf_reserve(&ciphertext, plaintext_len + GB_SESSION_MIC_LENGTH);
+    bool ok = gb_buf_reserve(&ciphertext, plaintext_len + mic_length);
     size_t sealed_len = 0;
     if (ok) {
         ok = gb_aes_ccm_seal(cipher->session_key, nonce, 12, aad, aad_len,
-                             plaintext, plaintext_len, GB_SESSION_MIC_LENGTH,
+                             plaintext, plaintext_len, mic_length,
                              ciphertext.data, &sealed_len);
         if (ok) ciphertext.len = sealed_len;
     }
@@ -254,11 +273,12 @@ gb_session_open_result gb_session_open(const gb_session_cipher *cipher,
     uint8_t peer_direction = cipher->local_direction == 0 ? 1 : 0;
     uint8_t nonce[12];
     gb_session_nonce(peer_direction, envelope.flag, envelope.session_id, msg_id, nonce);
-    if (envelope.cipher_len < GB_SESSION_MIC_LENGTH)
+    uint8_t mic_length = session_mic_length(cipher);
+    if (envelope.cipher_len < mic_length)
         return GB_SESSION_OPEN_AUTH_FAILED;
     /* Avoid a fixed 64 KiB stack buffer on MCUs: decrypt in place into a
      * dynamically sized buffer sized to the ciphertext. */
-    size_t plain_cap = envelope.cipher_len - GB_SESSION_MIC_LENGTH;
+    size_t plain_cap = envelope.cipher_len - mic_length;
     uint8_t *plain = NULL;
     if (plain_cap > 0) {
         plain = (uint8_t *)malloc(plain_cap);
@@ -267,7 +287,7 @@ gb_session_open_result gb_session_open(const gb_session_cipher *cipher,
     size_t plain_len = 0;
     bool opened = gb_aes_ccm_open(cipher->session_key, nonce, 12, aad, aad_len,
                                   envelope.cipher_and_mic, envelope.cipher_len,
-                                  GB_SESSION_MIC_LENGTH, plain, &plain_len);
+                                  mic_length, plain, &plain_len);
     if (!opened) {
         free(plain);
         return GB_SESSION_OPEN_AUTH_FAILED;

@@ -20,6 +20,7 @@
   gbudp                          POSIX / Winsock2 UDP socket 适配器
   gb_mdns_service                mDNS 组播应答器（UDP 5353，_ISp / _ISo）
   stack mdns                     mDNS 通告描述与 DNS 报文编解码（纯 C99）
+  stack ble                      8.1.2.1 BLE 广播载荷构造/解析（纯 C99，表 8-1-7）
 ```
 
 源码按职责分为 `include/`（公开头文件）与 `src/`（实现），并统一按 base / model / stack 三层组织：
@@ -40,9 +41,10 @@
 | 运行时模型视图 | `src/stack/support/gb_runtime.c` | 将 `GbProduct` 树扁平化为紧凑描述符，负责属性默认值、访问与约束校验、严格线上解码、CBOR 本地模型编码 |
 | 配网二维码 | `src/stack/qr/gb_qr.c` | 附录 E.1 载荷、`m` 厂商扩展、CRC16/IH、旧格式兼容解析 |
 | mDNS 通告 | `src/stack/mdns/gb_mdns.c` | 8.1.1.5 通告描述（`_ISp` / `_ISo` TXT、状态推导）与 DNS 查询应答、非请求通告、goodbye 报文编码 |
+| BLE 广播 | `src/stack/ble/gb_ble.c` | 8.1.2.1 表 8-1-7 广播载荷构造/解析：Flags AD + Service Data 16-bit（0xFFF0），Version/DID/Brand/Category/Description/Capability 与可选 ProductInfoQueryID（bit10=1）或 ExtendData（≤4 字节），总长 27–31 字节 |
 | 传输层 | `src/stack/transport/gb_transport.c` | 传输帧编解码、可靠传输（同步、分片、ACK、重传、重组）、不可靠帧透传 |
-| 安全会话 | `src/stack/transport/gb_session.c` | 明文帧编解码、加密帧信封、MsgHeader 混淆、AES-CCM、Nonce/AAD、重放检查 |
-| 设备端编排 | `src/stack/server/` | 对端管理、数据报分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报 |
+| 安全会话 | `src/stack/transport/gb_session.c` | 明文帧编解码、加密帧信封、MsgHeader 混淆、AES-CCM、Nonce/AAD、重放检查；MIC 长度可运行时配置（IP 8 字节 / 非 IP 4 字节） |
+| 设备端编排 | `src/stack/server/` | 对端管理、UDP/BLE 帧分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报、NetConfig 配网（`gb_server_netconfig.c`） |
 | 设备集成 | `src/stack/device/gb_device.c` | 生成设备入口：将 `gb_server` 属性钩子/动作/事件与生成的 `GbProduct` 产品代码相互转换 |
 | 平台适配 | `src/stack/platform/gb_platform.c` | macOS / Linux / Windows / ESP-IDF / 用户自定义钩子 |
 | UDP 适配 | `src/stack/platform/gb_udp.c` | 可选 socket 收发与本地 IPv4 探测 |
@@ -95,7 +97,7 @@
 ### 安全会话（`gb_session_*`）
 
 - 明文帧用于关联 / 会话建立，带 SrcDID / DstDID 可选标志。
-- 加密帧外层：`SessionFlag(1) | SessionID(2 LE) | 混淆后的 MsgHeader | 密文 + MIC(8)`；`gb_session_cipher_init` 由会话密钥派生混淆密钥（HKDF info `"obfuscation"`）。
+- 加密帧外层：`SessionFlag(1) | SessionID(2 LE) | 混淆后的 MsgHeader | 密文 + MIC`；`gb_session_cipher_init` 由会话密钥派生混淆密钥（HKDF info `"obfuscation"`）。MIC 默认 8 字节（IP 承载），`gb_session_cipher_set_mic_length(cipher, 4)` 用于 BLE/SLE/SLB 非 IP 承载（第 1 部分 §8.8.3.3）；服务端在会话建立时按 `gb_peer.bearer != GB_PEER_BEARER_IP` 自动应用。
 - Nonce（12 字节）：`Direction(1) || SessionFlag(1) || 对端 SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`；AAD 为存在的 SrcDID / DstDID 拼接。
 - `gb_session_open` 完成去混淆、MIC 校验与基础字段检查；上层服务在此基础上检查 `msg_id > rx_msg_id` 防重放。
 
@@ -105,7 +107,7 @@
 
 数据路径：
 
-1. 应用调用 `gb_server_handle_datagram()` 传入原始 UDP 报文与来源 `gb_peer`。
+1. 应用调用 `gb_server_handle_datagram()` 传入原始 UDP 报文与来源 `gb_peer`；BLE 承载调用 `gb_server_handle_ble_frame(server, conn_handle, att_mtu, data, len)` 传入 GATT 0xFFF2 写入的一条完整传输帧（对端 `bearer = GB_PEER_BEARER_BLE`，MSS 按 `max(att_mtu, 23) - 7` 动态更新），GATT 断开时调用 `gb_server_ble_disconnected(server, conn_handle)` 清理会话、半开会话/关联、缓存响应与对端上下文。
 2. `gb_server` 为每个对端维护 `gb_peer_context`（可靠传输 + 会话状态 + 模型传输任务）。
 3. 传输层解出的消息进入明文或加密会话分发：明文处理产品信息、本地模型与配置关联；加密帧在验证会话与 MsgID 后处理业务与 ACL。
 4. 业务处理产生的响应通过会话层封装，再经可靠传输发送，最终由应用的 `gb_server_send_fn` 发出。
@@ -117,6 +119,7 @@
 - **凭据与 Attestation**：`config.credentials` 非空时，用 `gb_credentials_sign_attestation()` 对 `SHA256(nonce || attest_challenge)` 签名，按请求返回 64 字节签名及可选证书链（长度前缀链）；无凭据时返回 `GB_ASSOC_CERT_NOT_FOUND`。相同 AttestReq 重放返回缓存响应。
 - **会话与 ACL**（`gb_server_session.c`）：SessionReq/Rsp/Finish/Close、LTK 查找、会话密钥派生、会话表上限；ACL 查询/删除/删除通知，删除最后一条记录触发恢复出厂设置并清空会话与状态。
 - **产品信息 / 本地模型 / 业务**（`gb_server_business.c`）：明文或加密产品信息（加密需读权限）；本地模型按 `JobID | Offset` 分段返回，分段受对端 `max_rx_buf` 约束；属性读/写、定时写、动作调用/定时调用、属性上报与事件上报；定时写与定时动作按 `时间未同步(14) → Validtime 过期(12) → 不支持定时(13)` 顺序校验。
+- **NetConfig 配网**（`gb_server_netconfig.c`，第 1 部分 8.10）：仅处理非 IP 承载（BLE/SLE）且权限为 `GB_ACL_PERMISSION_ALL` 的会话内 `0x4F` 请求；解析 TLV8（`0x01` SSID、`0x02` Password、`0x03` Country、`0x04` BSSID、`0x05` Channel、`0x0F` VendorData），交 `gb_server_set_netconfig_callback()` 注册的回调执行连接；回复 `0x50` `{RetCode, StatusReport}`，`StatusReport = (RetCode == 0 && config.netconfig_status_report)`；成功后应用可调用 `gb_server_report_netconfig_result(server, status_code)` 向最近活跃的非 IP 加密会话发送 `0x51` `{StatusCode}`。畸形 TLV、无回调、权限不足或承载不符回 RetCode 11（标准表无独立参数错误码），且不调用回调。
 - **心跳与自动上报**：`heartbeat_enabled` 时按 `heartbeat_period` 发送心跳；`auto_report_changes` 时属性变化、事件向具备对应权限的会话推送。
 
 ### 业务 TLV 约定
@@ -153,7 +156,8 @@
 - `tests/test_codec.c`：字节序、变长长度、TLV/TLV8/嵌套 TLV、属性值严格编解码、CBOR、QR 编解码与回环、`GbProduct` 构造与运行时模型辅助函数。
 - `tests/test_crypto.c`：SHA-256 / HMAC / HKDF / PBKDF2 已知向量、RFC 3610 AES-CCM、P-256 点与 ECDH、SPAKE2+、凭据解析与 Attestation 签名。
 - `tests/test_transport.c`：传输帧编解码、可靠传输同步/分片/ACK/重传/重组、会话加密帧加解密与重放。
-- `tests/test_stack.c`：用内存回环队列替代 UDP socket，驱动真实 `gb_server` 完成端到端流程与异常分支；通过 `GbProduct` 构造模型描述并故意放大配合较小的 `max_rx_buf` 以验证本地模型分段，同时保证足以容纳 Attestation 响应。
+- `tests/test_stack.c`：用内存回环队列替代 UDP socket，驱动真实 `gb_server` 完成端到端流程与异常分支；通过 `GbProduct` 构造模型描述并故意放大配合较小的 `max_rx_buf` 以验证本地模型分段，同时保证足以容纳 Attestation 响应。`test_ble_netconfig` 以 BLE 模式回环（ATT_MTU 23 → MSS 16）覆盖关联/Provision、4 字节 MIC 会话、NetConfigReq/Resp 全部 TLV 与 VendorData 分片重组、NetConfigResult 0x51、回调错误、畸形 TLV、权限/承载/IP 拒绝、断连清理与 StatusReport 开关。
+- `tests/test_ble.c`：表 8-1-7 广播载荷构造/解析往返与非法输入拒绝、非 IP 会话 4 字节 MIC 加解密/篡改拒绝、`gb_peer` BLE/IP 比较与格式化。
 - `tests/test_mdns.c`：验证 `_ISp` / `_ISo` TXT 字段与顺序、ExtendData 为空与超长截断、状态推导与 `gb_server_set_acl` / 窗口开关 / 恢复出厂切换、PTR/SRV/TXT/A/ANY 与元查询应答、QU 位与大小写、压缩指针与去重、截断/畸形/容量不足输入、无 IPv4 时省略 A 记录、通告与 goodbye 的 TTL；仅链接 `gbcore`，不依赖 UDP socket。
 - `tests/test_device.c`：通过 `gb_device_create()` 将生成照明产品代码、`gbdevice` 与真实 `gb_server` 组合，验证初始属性同步、getter/setter 钩子、动作处理器与 `gb_device_notify_property()` 经生成产品回写 GB 模型的链路，以及 gb_device 同时拥有并销毁 server。
 

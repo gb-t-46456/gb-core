@@ -18,7 +18,10 @@ extern "C" {
 #define GB_SESSION_DID_LENGTH 11u
 #define GB_SESSION_ID_LENGTH 2u
 #define GB_SESSION_MSG_ID_LENGTH 4u
+/* Session encryption MIC length (Part 1 §8.8.3.3): 8 bytes on IP bearers
+ * (UDP), 4 bytes on non-IP bearers (BLE/SLE/SLB). Fixed within a session. */
 #define GB_SESSION_MIC_LENGTH 8u
+#define GB_SESSION_MIC_LENGTH_NON_IP 4u
 
 /* Plaintext session frame (association / session establishment). */
 typedef struct gb_session_plain_frame {
@@ -59,11 +62,14 @@ typedef struct gb_session_cipher {
     uint16_t peer_session_id;
     uint8_t local_direction; /* 0 initiator, 1 responder */
     uint8_t obfuscation_key[16];
+    uint8_t mic_length; /* GB_SESSION_MIC_LENGTH or GB_SESSION_MIC_LENGTH_NON_IP */
 } gb_session_cipher;
 
 void gb_session_cipher_init(gb_session_cipher *cipher, const uint8_t session_key[16],
                             uint16_t local_session_id, uint16_t peer_session_id,
                             uint8_t local_direction);
+/* Selects the MIC length for the bearer; accepts only 4 or 8 bytes. */
+void gb_session_cipher_set_mic_length(gb_session_cipher *cipher, uint8_t mic_length);
 void gb_session_nonce(uint8_t direction, uint8_t session_flag,
                       uint16_t session_id, uint32_t msg_id, uint8_t nonce[12]);
 

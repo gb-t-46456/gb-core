@@ -124,11 +124,13 @@ set(GB_CORE_SOURCES
         src/stack/mdns/gb_mdns.c
         src/stack/transport/gb_transport.c
         src/stack/transport/gb_session.c
+        src/stack/ble/gb_ble.c
         src/stack/support/gb_runtime.c
         src/stack/server/gb_server.c
         src/stack/server/gb_server_association.c
         src/stack/server/gb_server_session.c
-        src/stack/server/gb_server_business.c)
+        src/stack/server/gb_server_business.c
+        src/stack/server/gb_server_netconfig.c)
 
 add_library(gbcore ${GB_CORE_SOURCES})
 add_library(gbcore::gbcore ALIAS gbcore)

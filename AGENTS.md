@@ -7,7 +7,7 @@
 本仓库是 GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）**设备端协议栈**的跨平台 C99 实现：
 
 - 目标平台：macOS / Windows / Linux、RTOS 与 MCU（ESP32 等）；协议核心只依赖 C99 标准库与可替换的 `gb_platform` 适配层。
-- 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配与 mDNS 应答器（UDP 5353，`_ISp._udp` / `_ISo._udp`）；其他网络栈直接调用 `gb_server_handle_datagram()`。
+- 可选模块 `gbudp` 提供 POSIX / Winsock2 UDP socket 适配与 mDNS 应答器（UDP 5353，`_ISp._udp` / `_ISo._udp`）；其他网络栈直接调用 `gb_server_handle_datagram()`。BLE 配网（7.1.5 GATT STP + 8.1.2.1 广播 + 8.10 NetConfig）核心支持由 `gb_ble`、`gb_server_handle_ble_frame()` / `gb_server_ble_disconnected()` 与 NetConfig 回调提供，不依赖任何蓝牙协议栈；平台 BLE 适配（如 NimBLE）留在固件应用中。
 - 提供四个示例设备（调光照明、智能插座、温湿度传感器、电动窗帘），物模型以 `samples/<name>/model.json` 描述，由 `gen.sh` / `gen.bat`（包装 `tools/generate_samples.py`）调用 `gb-device-generator` 生成完整 `GbProduct` 产品代码（`gen/device/c/`），示例只实现生成契约中的读属性、写属性、动作与设备行为。
 - 设备集成只有“生成设备代码 + `gbdevice`”这一条路径：`gb_device_create()` 创建并绑定协议栈与生成产品代码，开发者只需实现 `impl/product_impl.h` 的读写动作函数。
 - 仓库源码自包含：公开头文件统一在 `include/gbcore/`（base / model / stack，内部子目录与 `src/` 一一对应），实现源码在 `src/base/`、`src/model/`、`src/stack/`；不依赖外部子模块或第三方运行时，命名统一以 `gb_` / `Gb` 开头。
@@ -34,12 +34,14 @@ include/gbcore/stack/   公开协议 C API（codec / crypto / device / mdns / pl
 src/base/               内置基础库（ret / buffer / container / json / log / portable / string）
 src/model/              物模型对象框架实现（device / operation / product / xid）
 src/stack/codec/        gb_codec.c：字节序、变长长度、TLV/TLV8、属性值线上编解码、CBOR
+src/stack/ble/          gb_ble.c：8.1.2.1 表 8-1-7 BLE 广播载荷构造/解析（Flags + Service Data 0xFFF0，27–31 字节）
 src/stack/crypto/       SHA-256/HMAC/HKDF/PBKDF2、AES-128-CCM、P-256、SPAKE2+、凭据
 src/stack/qr/           gb_qr.c：附录 E.1 配网二维码、CRC16/IH、旧格式兼容
 src/stack/mdns/         gb_mdns.c：8.1.1.5 mDNS 通告描述（_ISp/_ISo TXT）与 DNS 应答/通告/goodbye 报文编解码（纯 C99，无 socket）
 src/stack/transport/    gb_transport.c 可靠传输；gb_session.c 安全会话帧
-src/stack/server/       gb_server.c 核心与传输整合；gb_server_association.c 关联；
-                        gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务
+src/stack/server/       gb_server.c 核心与传输整合（含 UDP/BLE 入口与断连清理）；gb_server_association.c 关联；
+                        gb_server_session.c 会话/ACL/心跳；gb_server_business.c 产品信息/模型/业务；
+                        gb_server_netconfig.c NetConfigReq/Resp/Result（0x4F/0x50/0x51）
 src/stack/support/      gb_runtime.c：GbProduct → 运行时描述符、校验、严格解码、CBOR 模型编码
 src/stack/device/       gb_device.c：生成设备入口（gb_server + GbProduct 生成产品代码，目标 gbdevice）
 src/stack/platform/     gb_platform.c 平台适配；gb_udp.c 可选 UDP socket 适配器；
@@ -49,14 +51,15 @@ site/                   GitHub Pages 静态站点：index.html 项目介绍与�
 .github/workflows/      pages.yml：push 到 main / 手动触发时部署 site/ 到 GitHub Pages
 tools/generate_samples.py  物模型 JSON → gb-device-generator 生成 GbProduct 设备代码
 gen.sh / gen.bat        重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
-tests/                  test_codec / test_crypto / test_transport / test_stack / test_mdns / test_device
+tests/                  test_codec / test_crypto / test_transport / test_stack / test_mdns / test_ble / test_device
 ```
 
 ## 协议实现要点（避免踩坑）
 
 - **分层**：传输帧 → 安全会话层（明文/加密）→ 业务层 `OpCode(1) | Data`。多字节整数除注明外均为小端。
 - **可靠传输同步**：SyncRequest 无选项；SyncResponse 带响应方 4 字节随机数 `syncNonce` 与参数；SyncConfirm 必须回显 SyncResponse 的随机数。默认 MSS 1400、窗口 4、接收缓冲 8192、最大消息 65535。服务端每个对端的可靠传输由 `gb_peer_context` 按默认配置创建。
-- **安全会话 Nonce**：`Direction(1) || SessionFlag(1) || SessionID(对端,2 LE) || MsgID(4 LE) || 0x00[4]`，共 12 字节（与第 1 部分表 8-8-7 及 `gb-core-swift` 一致；曾误用 13 字节导致 C 设备丢弃 Swift/App 加密帧）。AAD = `[SrcDID] || [DstDID]`。先校验 MIC 再检查 `msgId > rx_msg_id`。
+- **安全会话 Nonce**：`Direction(1) || SessionFlag(1) || SessionID(对端,2 LE) || MsgID(4 LE) || 0x00[4]`，共 12 字节（与第 1 部分表 8-8-7 及 `gb-core-swift` 一致；曾误用 13 字节导致 C 设备丢弃 Swift/App 加密帧）。AAD = `[SrcDID] || [DstDID]`。先校验 MIC 再检查 `msgId > rx_msg_id`。MIC 默认 8 字节（IP），`gb_session_cipher_set_mic_length()` 可设为 4 字节（BLE/SLE/SLB 非 IP 承载，第 1 部分 §8.8.3.3）；`gb_server_handle_session_finish()` 按 `gb_peer.bearer != GB_PEER_BEARER_IP` 自动设置。
+- **BLE 承载与 NetConfig（7.1.5 / 8.1.2.1 / 8.10）**：`gb_peer` 新增 `bearer`（`GB_PEER_BEARER_IP=0` / `GB_PEER_BEARER_BLE=1`）与 `handle`（BLE 连接句柄），`gb_peer_set_ble()` 构造 BLE 对端；`gb_server_handle_ble_frame(server, conn_handle, att_mtu, data, len)` 接收一个 GATT 0xFFF2 写入的完整传输帧，对端上下文 MSS 动态取 `max(att_mtu, 23) - 7`（表 7-1-13）；`gb_server_ble_disconnected()` 清理该连接的会话、半开会话/关联、缓存响应与对端上下文。GATT 服务 UUID `0xFFF0`、通知/可读特征 `0xFFF1`、写特征 `0xFFF2`（7.1.5），发送回调对 BLE 对端每次调用即一条通知载荷。NetConfig（BLE/SLE 为 `0x4F` NetConfigReq / `0x50` NetConfigResp / `0x51` NetConfigResult）：仅接受非 IP 承载且会话权限为 ALL；TLV8 tag `0x01` SSID（1–32）、`0x02` Password（8–64）必选，`0x03` Country（2 大写字母）、`0x04` BSSID（6）、`0x05` Channel（u16 LE）、`0x0F` VendorData 可选；通过 `gb_server_set_netconfig_callback()` 交给应用执行接入，回调返回 `GB_NETCONFIG_*` 码（0 成功，11 不支持/参数无效，12–18 扫描/关联/DHCP 失败）；`config.netconfig_status_report=true` 时成功响应 `StatusReport=1`，应用随后用 `gb_server_report_netconfig_result(server, status_code)` 上报 `0x51`；否则 `StatusReport=0` 由发起端断开并经 mDNS 发现。格式错误/非 BLE 承载/权限不足统一回 RetCode 11（标准表无独立参数错误码）。
 - **业务 TLV**：业务 tag 2 字节 `CID<<8 | PID/AID/EID`（CID 高字节在前），嵌套 tag 1 字节 PID；变长长度 1 字节 <0x80，2 字节 `110xxxxx 10xxxxxx`，3 字节 `1110xxxx 10xxxxxx 10xxxxxx`。**成功项** `[tag2][varLen][value]`；**失败项** `[tag2][0x00][feedback u16 LE]`（共 5 字节，不是普通 TLV，通用 TLV 解码器无法直接混合解析）。
 - **操作码**：属性读 `0x58/0x59`、写 `0x5A/0x5B`、定时写 `0x5C`、动作 `0x5D/0x5E`、定时动作 `0x5F`、属性上报 `0x60`、事件上报 `0x61`、心跳 `0x4A`、ACL 查询 `0x21/0x22`、删除 `0x23/0x24`、通知 `0x25`；不支持的操作码回 `0xFF | opcode`。
 - **返回码**：`0 SUCCESS`、`1 FAILURE`、`11 PARTIAL_SUCCESS`、`12 VALID_TIME_EXPIRED`、`13 TIMED_VALIDATION_UNSUPPORTED`、`14 TIME_NOT_SYNCHRONIZED`。定时写/调用校验顺序：14 → 12 → 13。
@@ -89,7 +92,8 @@ ctest --test-dir build-sanitize --output-on-failure
 - `test_codec`：字节序、变长长度、TLV/TLV8、属性值严格编解码、CBOR、QR、物模型辅助函数。
 - `test_crypto`：SHA-256/HMAC/HKDF/PBKDF2、RFC 3610 AES-CCM、P-256、SPAKE2+、凭据解析与签名。
 - `test_transport`：传输帧编解码、可靠传输同步/分片/重传/重组、会话帧加解密与重放。
-- `test_stack`：UDP 数据报回环下的完整设备流程与异常分支（产品信息、本地模型分段、关联/Attestation/Provision、ACL/窗口、会话、属性/动作/事件、心跳、恢复出厂）；若检测到 `../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json` 会自动启用凭据相关断言（编译宏 `GB_TEST_CREDENTIALS_JSON`）。
+- `test_stack`：UDP 数据报回环下的完整设备流程与异常分支（产品信息、本地模型分段、关联/Attestation/Provision、ACL/窗口、会话、属性/动作/事件、心跳、恢复出厂），以及 BLE 模式回环（ATT_MTU 23 / MSS 16 分片、4 字节 MIC 会话、NetConfigReq/Resp 全 TLV、NetConfigResult 0x51、回调错误码、畸形 TLV、权限/承载/IP 拒绝、断连清理、StatusReport 开关）；若检测到 `../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json` 会自动启用凭据相关断言（编译宏 `GB_TEST_CREDENTIALS_JSON`）。
+- `test_ble`：表 8-1-7 广播载荷构造/解析（27 字节无可选、31 字节 PID、31 字节 ExtendData、字符集/长度/畸形 AD 拒绝）、会话 4 字节 MIC 加解密与与 8 字节 MIC 不互通、`gb_peer` BLE/IP 比较与格式化。
 - `test_mdns`：mDNS 通告描述（`_ISp` / `_ISo` TXT 字段、状态切换、ExtendData 截断）与 DNS 报文编解码（PTR/SRV/TXT/A/ANY 查询应答、元查询、大小写与 QU 位、压缩指针、畸形与截断输入、输出容量、通告与 goodbye TTL）；仅链接 `gbcore`，不依赖 socket。
 - `test_device`：通过 `gb_device_create()` 编译并连接生成照明产品的 `GbProduct` 代码，验证初始属性同步、getter/setter 钩子、动作处理器、`gb_device_notify_property()` 回写 GB 模型以及 gb_device 释放其拥有的 server。
 

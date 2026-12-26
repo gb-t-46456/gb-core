@@ -147,6 +147,8 @@ struct gb_server {
     void *state_user;
     gb_server_acl_fn acl_fn;
     void *acl_user;
+    gb_server_netconfig_fn netconfig_fn;
+    void *netconfig_user;
 
     gb_peer_context peers[GB_SERVER_MAX_PEERS];
     gb_session_state sessions[GB_SERVER_MAX_SESSIONS];
@@ -264,5 +266,8 @@ void gb_server_handle_action_invoke(gb_server *server, const uint8_t *data,
 void gb_server_handle_timed_action_invoke(gb_server *server, const uint8_t *data,
                                           size_t len, const gb_did_context *reply_did,
                                           gb_peer *peer, gb_session_state *session);
+void gb_server_handle_netconfig_req(gb_server *server, const uint8_t *data,
+                                    size_t len, const gb_did_context *reply_did,
+                                    gb_peer *peer, gb_session_state *session);
 
 #endif /* GBCORE_GB_SERVER_INTERNAL_H */

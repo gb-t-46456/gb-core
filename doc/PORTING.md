@@ -88,9 +88,21 @@ gb_server_handle_datagram(server, &from, data, len);
 static void send_to_peer(void *user, const gb_peer *to,
                          const uint8_t *data, size_t len)
 {
-    /* socket_sendto / raw lwIP pbuf / 串口网关 */
+    /* socket_sendto / raw lwIP pbuf / 串口网关；
+     * to->bearer == GB_PEER_BEARER_BLE 时按 to->handle 发一条 GATT 通知。 */
 }
 ```
+
+### BLE 配网承载（第 1 部分 7.1.5 / 8.1.2.1 / 8.10）
+
+协议栈不依赖蓝牙协议栈。若设备通过 BLE 配网（GATT 服务 `0xFFF0`，特征 `0xFFF1` 通知/可读、`0xFFF2` 写：
+
+1. 广播载荷用纯 C99 的 `gb_ble_adv_build()`（`include/gbcore/stack/ble/gb_ble.h`）生成表 8-1-7 的 27–31 字节数据（Flags + Service Data 0xFFF0；Capability bit10=1 时附带 4 字符 ProductInfoQueryID，否则可带 ≤4 字节 ExtendData），平台 BLE 栈将其设为广播/扫描响应数据。
+2. 每收到一次 GATT `0xFFF2` 写入（一条完整传输帧），调用 `gb_server_handle_ble_frame(server, conn_handle, att_mtu, data, len)`；`att_mtu` 传协商后的 ATT_MTU（0 或 <23 按 23 处理），BLE 对端 MSS = `max(att_mtu, 23) - 7` 随帧自动更新（对端上下文首次创建时生效，MTU 变化后下一帧更新）。
+3. 发送回调中 `to->bearer == GB_PEER_BEARER_BLE` 的帧按 `to->handle` 以 GATT 通知发出（每条回调对应一次通知，即一条编码后的传输帧）。
+4. 会话建立后服务端自动对该 BLE 会话使用 4 字节 MIC（§8.8.3.3）。
+5. 安装 `gb_server_set_netconfig_callback()`；回调返回 `GB_NETCONFIG_SUCCESS` 后异步执行 Wi-Fi 连接，并通过 `gb_server_set_netconfig_callback` 的请求结构获取 SSID/口令/Country/BSSID/Channel。若 `config.netconfig_status_report = true`，NetConfigResp 的 `StatusReport=1`，连接结束后调用 `gb_server_report_netconfig_result(server, status_code)` 上报 `0x51`；否则 `StatusReport=0`，由发起端断开 BLE 后通过 mDNS 发现设备。
+6. 平台 BLE 协议栈通常有自己的任务：把收到的写入/连接事件放入队列，在应用主任务中调用 `gb_server_handle_ble_frame()` 等接口以满足并发约束（见下）。GATT 断开时调用 `gb_server_ble_disconnected(server, conn_handle)` 释放会话、半开会话/关联与对端上下文。
 
 3. 周期性（建议每 10 ms 或每次主循环）调用定时器：
 
@@ -163,10 +175,11 @@ for (;;) {
 - [ ] 提供可靠的 CSPRNG（不要依赖桌面兜底伪随机）。
 - [ ] 提供毫秒级单调时钟，并在主循环/定时任务中定期调用 `gb_server_tick()`。
 - [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
+- [ ] 若使用 BLE 配网：核对 `gb_ble_adv_build()` 生成的广播（0xFFF0 Service Data、27/31 字节）、GATT 0xFFF2 写入 → `gb_server_handle_ble_frame()`、0xFFF1 通知 → 发送回调、断连 → `gb_server_ble_disconnected()`，以及 NetConfig 回调与 `StatusReport` 行为；确认非 IP 会话加密帧 MIC 为 4 字节。
 - [ ] 若设备需要无屏局域网发现：在目标网络栈上接入 mDNS（MCU 复用 `gb_mdns_encode_*()` + 自建 UDP 组播收发；桌面可用 `gbudp` 的 `gb_mdns_service`），并验证 `_ISp._udp` / `_ISo._udp` 的发布、切换与 goodbye。
 - [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
 - [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认固件工程包含 `src/base/`、`src/model/`、`src/stack/` 与生成的 `gen/device/c/**`。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
 - [ ] 设备入口只调用 `gb_device_create()` 并用 `gb_device_server()` 取得 server，退出时调用 `gb_device_destroy()`。
 - [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；同时验证 `gb_device_sync_properties()`、远端写/动作与本地 `gb_device_notify_property()` 上报。
-- [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；`test_transport` 内置由 `gb-core-swift` 生成的已知答案帧向量用于回归。
+- [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；MIC 为 IP 8 字节 / 非 IP（BLE 等）4 字节；`test_transport` 内置由 `gb-core-swift` 生成的已知答案帧向量用于回归。

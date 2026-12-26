@@ -38,6 +38,9 @@ extern "C" {
 #define GB_OP_SESSION_FINISH 0x48u
 #define GB_OP_SESSION_CLOSE 0x49u
 #define GB_OP_HEARTBEAT 0x4Au
+#define GB_OP_NETCONFIG_REQ 0x4Fu
+#define GB_OP_NETCONFIG_RSP 0x50u
+#define GB_OP_NETCONFIG_RESULT 0x51u
 #define GB_OP_PROPERTY_READ_REQ 0x58u
 #define GB_OP_PROPERTY_READ_RSP 0x59u
 #define GB_OP_PROPERTY_WRITE_REQ 0x5Au
@@ -112,6 +115,21 @@ extern "C" {
 #define GB_SESSION_ERR_USER_CLOSE 15u
 #define GB_SESSION_ERR_BUSY 16u
 
+/* Network configuration return / status codes (Part 1 §8.10.1 table). */
+#define GB_NETCONFIG_SUCCESS 0u
+#define GB_NETCONFIG_ERR_BAND_UNSUPPORTED 11u
+#define GB_NETCONFIG_ERR_SCAN_NAME_NOT_FOUND 12u
+#define GB_NETCONFIG_ERR_SCAN_UNKNOWN 13u
+#define GB_NETCONFIG_ERR_ASSOC_UNREACHABLE 14u
+#define GB_NETCONFIG_ERR_ASSOC_AUTH_FAIL 15u
+#define GB_NETCONFIG_ERR_ASSOC_UNKNOWN 16u
+#define GB_NETCONFIG_ERR_DHCP_TIMEOUT 17u
+#define GB_NETCONFIG_ERR_DHCP_UNKNOWN 18u
+
+/* Network configuration request field limits (Part 1 §8.10.2 TLV). */
+#define GB_NETCONFIG_SSID_MAX 32u
+#define GB_NETCONFIG_PASSWORD_MAX 64u
+
 #define GB_ACL_PERMISSION_READ 1u
 #define GB_ACL_PERMISSION_CONTROL 2u
 #define GB_ACL_PERMISSION_ALL 3u
@@ -121,14 +139,22 @@ extern "C" {
 #define GB_SERVER_MAX_PEERS 8u
 #define GB_SERVER_MAX_ACTION_HANDLERS 16u
 
+/* Peer bearer selectors. Zero-initialized peers are IP (UDP) peers. */
+#define GB_PEER_BEARER_IP 0u
+#define GB_PEER_BEARER_BLE 1u
+
 typedef struct gb_peer {
-    uint8_t address[16];
+    uint8_t address[16]; /* IPv4 in address[0..3], or IPv6 in address[0..15] */
     uint16_t port;
     bool is_ipv6;
+    uint8_t bearer;      /* GB_PEER_BEARER_* */
+    uint16_t handle;     /* BLE connection handle when bearer == BLE */
 } gb_peer;
 
 bool gb_peer_equal(const gb_peer *a, const gb_peer *b);
 void gb_peer_format(const gb_peer *peer, char *out, size_t out_cap);
+/* Fills `peer` as a BLE bearer peer for a GATT connection handle. */
+void gb_peer_set_ble(gb_peer *peer, uint16_t conn_handle);
 
 typedef struct gb_acl_record {
     uint8_t cfg_ltk_id[4];
@@ -171,6 +197,10 @@ typedef struct gb_server_config {
     bool auto_report_changes;
     bool heartbeat_enabled;
     bool supports_timed_validation;
+    /* BLE/SLE provisioning: 1 advertises support for NetConfigResult (0x51)
+     * status reporting in NetConfigResp.StatusReport; 0 disconnects the
+     * provisioning bearer and relies on LAN (mDNS) discovery instead. */
+    bool netconfig_status_report;
     size_t max_model_size;
     const gb_credentials *credentials; /* non-owning, may be NULL */
     char type_urn[257];
@@ -226,6 +256,34 @@ typedef uint16_t (*gb_property_setter_fn)(void *user, uint8_t service_iid,
                                           uint8_t property_iid,
                                           const gb_value *value);
 
+/* Network configuration request decoded from NetConfigReq (0x4F) TLV8.
+ * Strings are NUL-terminated; vendor_data aliases the decoded request buffer
+ * and is valid only during the callback (may be NULL/0). */
+typedef struct gb_netconfig_request {
+    char ssid[GB_NETCONFIG_SSID_MAX + 1];
+    size_t ssid_len;
+    char password[GB_NETCONFIG_PASSWORD_MAX + 1];
+    size_t password_len;
+    bool has_country;
+    char country[3]; /* 2 uppercase ISO 3166-1 alpha-2 chars + NUL */
+    bool has_bssid;
+    uint8_t bssid[6];
+    bool has_channel;
+    uint16_t channel;
+    const uint8_t *vendor_data;
+    size_t vendor_data_len;
+} gb_netconfig_request;
+
+/* Network configuration callback. Invoked inside the encrypted session when
+ * NetConfigReq (0x4F) passes TLV validation. Return GB_NETCONFIG_SUCCESS (0)
+ * after accepting the credentials (the server replies NetConfigResp with
+ * RetCode=0 and its StatusReport capability and the application starts
+ * connecting), or a GB_NETCONFIG_* error code (the server replies
+ * NetConfigResp with that RetCode and StatusReport=0). When no callback is
+ * installed, the server replies GB_NETCONFIG_ERR_BAND_UNSUPPORTED (11). */
+typedef uint8_t (*gb_server_netconfig_fn)(void *user, const gb_peer *from,
+                                          const gb_netconfig_request *request);
+
 typedef struct gb_server gb_server;
 
 /* Low-level runtime construction and model hooks. Device applications do not
@@ -257,10 +315,31 @@ bool gb_server_set_action_handler(gb_server *server, uint8_t service_iid,
 void gb_server_set_property_hooks(gb_server *server,
                                   gb_property_getter_fn getter,
                                   gb_property_setter_fn setter, void *user);
+void gb_server_set_netconfig_callback(gb_server *server,
+                                      gb_server_netconfig_fn fn, void *user);
 
 /* Datagram ingress (UDP adapter or test harness). */
 void gb_server_handle_datagram(gb_server *server, const gb_peer *from,
                                const uint8_t *data, size_t len);
+
+/* BLE GATT (STP, Part 1 §7.1.5) ingress. Each call delivers one complete
+ * application-transport frame received on characteristic 0xFFF2. `att_mtu`
+ * is the negotiated ATT MTU (0 or <23 is treated as the 23-byte default);
+ * the BLE peer MSS is ATT_MTU - 7 (Part 1 table 7-1-13). Install a
+ * gb_server_send_fn that dispatches GB_PEER_BEARER_BLE peers to GATT
+ * notifications; every callback is one notification payload (a single
+ * encoded transport frame). Call gb_server_ble_disconnected() when the GATT
+ * connection drops to release the peer transport, half-open session and
+ * sessions bound to that handle. */
+void gb_server_handle_ble_frame(gb_server *server, uint16_t conn_handle,
+                                uint16_t att_mtu, const uint8_t *data,
+                                size_t len);
+void gb_server_ble_disconnected(gb_server *server, uint16_t conn_handle);
+
+/* Sends NetConfigResult (0x51) with StatusCode over the most recently active
+ * encrypted non-IP (BLE/SLE) session, as required when NetConfigResp
+ * StatusReport was 1. Returns false when no such session exists. */
+bool gb_server_report_netconfig_result(gb_server *server, uint8_t status_code);
 /* Advances all timers; call every ~10 ms with gb_platform_monotonic_ms(). */
 void gb_server_tick(gb_server *server, uint64_t now_ms);
 

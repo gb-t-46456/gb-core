@@ -13,7 +13,7 @@ else()
     set(GB_TEST_CREDENTIALS_JSON "")
 endif()
 
-foreach(test_name codec crypto transport stack mdns)
+foreach(test_name codec crypto transport stack mdns ble)
     set(target gb_test_${test_name})
     add_executable(${target} test_${test_name}.c)
     set_target_properties(${target} PROPERTIES

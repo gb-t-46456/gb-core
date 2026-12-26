@@ -2,7 +2,7 @@
 
 GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）**设备端**协议栈的跨平台 C99 实现。
 
-面向 mac / Windows / Linux、RTOS 与各类 MCU（ESP32 等）设计：核心协议逻辑只依赖 C99 标准库与一个很小的平台适配层；UDP socket 适配器为可选模块，裸机或 lwIP/FreeRTOS+TCP/Zephyr 等环境可以直接把收到的报文交给 `gb_server_handle_datagram()`。
+面向 mac / Windows / Linux、RTOS 与各类 MCU（ESP32 等）设计：核心协议逻辑只依赖 C99 标准库与一个很小的平台适配层；UDP socket 适配器为可选模块，裸机或 lwIP/FreeRTOS+TCP/Zephyr 等环境可以直接把收到的报文交给 `gb_server_handle_datagram()`，BLE GATT 承载则交给 `gb_server_handle_ble_frame()`。
 
 ## 特性
 
@@ -13,8 +13,9 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **物模型与代码生成**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 生成完整的 `GbProduct` 产品模型代码（`samples/<name>/gen/device/c/`）；`GbProduct` 树同时保存全部协议元数据，运行时校验与 CBOR 本地模型查询直接由它派生。
 - **单一设备集成路径**：`gbdevice`（公开头文件 `gbcore/stack/device/gb_device.h`）通过 `gb_device_create()` 创建协议栈并绑定生成的产品代码；开发者只需在 `product_impl.c` 中实现 `impl/product_impl.h` 声明的读属性、写属性与执行方法。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
-- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `gb-core-swift` 一致）、MsgID 重放检查。
+- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `gb-core-swift` 一致；IP 承载 MIC 8 字节，BLE/SLE/SLB 非 IP 承载 MIC 4 字节）、MsgID 重放检查。
 - **设备端协议栈**：配置关联（PBKDF → PAKE → Attest → Provision）、ACL 查询/删除、会话建立/关闭、产品信息、本地模型分段查询、属性读写/定时写、动作调用/定时调用、属性上报、事件上报、心跳、配置关联窗口与恢复出厂。
+- **BLE 配网（7.1.5 / 8.1.2.1 / 8.10）**：BLE 广播载荷构造/解析（表 8-1-7：Flags + Service Data 0xFFF0，27–31 字节，含 ProductInfoQueryID 或 ExtendData）；GATT STP 帧入口 `gb_server_handle_ble_frame()`（MSS = ATT_MTU − 7）与断连清理 `gb_server_ble_disconnected()`；NetConfigReq/Resp/Result（`0x4F/0x50/0x51`，TLV8 凭据、回调与 `gb_server_report_netconfig_result()`）。
 - **示例设备**：调光照明、智能插座、温湿度传感器、电动窗帘，均由 JSON 物模型生成代码，示例只实现属性读写、动作与状态模拟。
 
 ## 目录结构
@@ -23,17 +24,18 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 include/               公开头文件（gbcore 命名空间，子目录与 src 一一对应）
   gbcore/base/           基础库（gb_base.h 总头文件；ret / buffer / container / json / log / portable / string）
   gbcore/model/          物模型对象框架（gb_model.h 总头文件；device / operation / product / xid）
-  gbcore/stack/          协议栈与设备集成公开头文件（codec / crypto / device / mdns / platform / qr / server / transport）
+  gbcore/stack/          协议栈与设备集成公开头文件（ble / codec / crypto / device / mdns / platform / qr / server / transport）
 src/                   源码实现
   base/                  基础库实现（ret / buffer / container / json / log / portable / string）
   model/                 物模型对象框架实现（device / operation / product / xid）
   stack/                 协议栈实现
+    ble/                 BLE 广播载荷（表 8-1-7）构造与解析（纯 C99，无蓝牙协议栈依赖）
     codec/               字节序、变长长度、TLV/TLV8、值编解码、CBOR
     crypto/              SHA-256/HMAC/HKDF/PBKDF2、AES-CCM、P-256、SPAKE2+、凭据
     qr/                  附录 E.1 配网二维码编解码
     mdns/                8.1.1.5 mDNS 通告描述与 DNS 应答/通告/goodbye 报文编解码（纯 C99，无 socket）
     transport/           传输帧与可靠传输、安全会话帧
-    server/              设备端服务编排（关联、会话、ACL、产品信息、业务）
+    server/              设备端服务编排（关联、会话、ACL、产品信息、业务、NetConfig 配网）
     device/              gb_device.c：生成设备入口（gb_server + 生成 GbProduct）
     support/             内部运行时模型视图（GbProduct → 紧凑描述符、校验、CBOR）
     platform/            跨平台平台适配、可选 UDP socket 模块与 mDNS 组播应答器（gbudp）
@@ -42,7 +44,7 @@ tools/generate_samples.py  物模型 JSON → gb-device-generator 生成 GbProdu
 gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
 site/                  GitHub Pages 静态站点：index.html（协议栈介绍与使用指南）与 qrcode.html / qrcode.js（浏览器本地生成二维码）
 .github/workflows/     pages.yml：push 到 main 时部署 site/ 到 GitHub Pages
-tests/                 CTest 测试套件（codec / crypto / transport / stack / mdns / device）
+tests/                 CTest 测试套件（codec / crypto / transport / stack / mdns / ble / device）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
 ```
@@ -239,6 +241,11 @@ gb_device_sync_properties(device);
 
 /* 收到任意 UDP 报文时： */
 gb_server_handle_datagram(server, &from_peer, data, len);
+
+/* 收到 BLE GATT 0xFFF2 写入的完整传输帧时（att_mtu 为协商后的 ATT_MTU）： */
+gb_server_handle_ble_frame(server, conn_handle, att_mtu, data, len);
+/* GATT 断开时清理该连接的对端上下文与会话： */
+gb_server_ble_disconnected(server, conn_handle);
 
 /* 周期性推进定时器（建议 10 ms 左右）： */
 gb_server_tick(server, gb_platform_monotonic_ms());

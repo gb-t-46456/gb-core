@@ -287,6 +287,11 @@ typedef struct harness {
     uint32_t tx_msg_id;
     uint32_t last_rx_msg_id;
     int sync_events;
+    bool ble;
+    uint16_t ble_handle;
+    uint16_t ble_att_mtu;
+    gb_peer last_send_peer;
+    bool has_send_peer;
 } harness;
 
 static void harness_client_send_raw(void *user, const uint8_t *data, size_t len)
@@ -313,8 +318,9 @@ static void harness_client_on_event(void *user, gb_transport_event_type event,
 static void harness_server_send(void *user, const gb_peer *to,
                                 const uint8_t *data, size_t len)
 {
-    (void)to;
     harness *h = (harness *)user;
+    h->last_send_peer = *to;
+    h->has_send_peer = true;
     queue_push(&h->to_client, data, len);
 }
 
@@ -360,7 +366,12 @@ static bool harness_pump(harness *h, uint64_t now)
         if (h->to_server.count > 0) {
             size_t len = 0;
             uint8_t *wire = queue_pop(&h->to_server, &len);
-            gb_server_handle_datagram(h->server, &h->peer, wire, len);
+            if (h->ble) {
+                gb_server_handle_ble_frame(h->server, h->ble_handle, h->ble_att_mtu,
+                                           wire, len);
+            } else {
+                gb_server_handle_datagram(h->server, &h->peer, wire, len);
+            }
             free(wire);
             continue;
         }
@@ -768,6 +779,8 @@ static bool establish_session(harness *h, const uint8_t ltk[16],
     if (!client_send_plain(h, GB_OP_SESSION_FINISH, finish_sealed, finish_len))
         return false;
     gb_session_cipher_init(&h->cipher, sk, c_sid, d_sid, 0);
+    if (h->ble)
+        gb_session_cipher_set_mic_length(&h->cipher, GB_SESSION_MIC_LENGTH_NON_IP);
     h->has_cipher = true;
     h->tx_msg_id = 1;
     h->last_rx_msg_id = 0;
@@ -2033,9 +2046,361 @@ static void test_association_errors(void)
     GbProduct_Delete(product);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* BLE provisioning (Part 1 §7.1.5 / §8.10) integration test           */
+/* ------------------------------------------------------------------ */
+
+typedef struct netconfig_capture {
+    int calls;
+    char ssid[GB_NETCONFIG_SSID_MAX + 1];
+    char password[GB_NETCONFIG_PASSWORD_MAX + 1];
+    bool has_country;
+    char country[3];
+    bool has_bssid;
+    uint8_t bssid[6];
+    bool has_channel;
+    uint16_t channel;
+    size_t vendor_len;
+    uint8_t vendor[96];
+    uint8_t result;
+} netconfig_capture;
+
+static uint8_t capture_netconfig(void *user, const gb_peer *from,
+                                 const gb_netconfig_request *request)
+{
+    netconfig_capture *capture = (netconfig_capture *)user;
+    capture->calls++;
+    CHECK(from->bearer == GB_PEER_BEARER_BLE);
+    strncpy(capture->ssid, request->ssid, sizeof(capture->ssid) - 1);
+    strncpy(capture->password, request->password, sizeof(capture->password) - 1);
+    capture->has_country = request->has_country;
+    memcpy(capture->country, request->country, sizeof(capture->country));
+    capture->has_bssid = request->has_bssid;
+    memcpy(capture->bssid, request->bssid, 6);
+    capture->has_channel = request->has_channel;
+    capture->channel = request->channel;
+    capture->vendor_len = request->vendor_data_len;
+    if (request->vendor_data_len <= sizeof(capture->vendor) &&
+        request->vendor_data_len > 0) {
+        memcpy(capture->vendor, request->vendor_data, request->vendor_data_len);
+    }
+    return capture->result;
+}
+
+static bool append_tlv8_byte(gb_buf *out, uint8_t tag, const uint8_t *data, size_t len)
+{
+    if (len > 255) return false;
+    return gb_buf_append_byte(out, tag) && gb_buf_append_byte(out, (uint8_t)len) &&
+           (len == 0 || gb_buf_append(out, data, len));
+}
+
+/* Associates over BLE plain transport (PBKDF -> PAKE -> ProvisionConfig).
+ * Returns the provisioned LTK and LTK_ID. */
+static bool ble_provision_acl(harness *h, const gb_server_config *config,
+                              uint8_t ltk[16], uint8_t ltk_id[4])
+{
+    uint8_t buf[1024];
+    size_t len = 0;
+    uint8_t init_random[32];
+    for (size_t i = 0; i < sizeof(init_random); i++)
+        init_random[i] = (uint8_t)(0x80 + i);
+    uint8_t req_data[35];
+    if (!harness_send_pbkdf(h, 0x03u, 0, init_random, req_data, buf, sizeof(buf), &len))
+        return false;
+    if (len != 1 + 1 + 32 + 32 + 4 + 1 + 16) return false;
+    if (buf[0] != GB_OP_PBKDF_PARAM_RSP || buf[1] != GB_ASSOC_SUCCESS) return false;
+    uint32_t iterations = read_u32_le(buf + 66);
+    uint8_t salt_len = buf[70];
+    pake_result pake;
+    memset(&pake, 0, sizeof(pake));
+    if (harness_complete_pake(h, req_data, buf, len, config->static_passcode,
+                              config->pake_salt, salt_len, iterations, false,
+                              &pake) != GB_ASSOC_SUCCESS)
+        return false;
+    uint8_t provision_km[32];
+    static const uint8_t provision_info[] = "provision";
+    gb_hkdf_sha256(pake.kae + 16, 16, pake.kae, 32,
+                   provision_info, sizeof(provision_info) - 1,
+                   provision_km, sizeof(provision_km));
+    uint8_t sk[16];
+    memcpy(ltk, provision_km, 16);
+    memcpy(sk, provision_km + 16, 16);
+
+    uint8_t unit_id[11];
+    for (size_t i = 0; i < sizeof(unit_id); i++) unit_id[i] = (uint8_t)(0xB1 + i);
+    static const char unit_name_text[] = "BleLamp";
+    uint32_t utc = TEST_UTC_PROVISION + 10u;
+    uint8_t utc_bytes[4] = {
+        (uint8_t)(utc & 0xFFu), (uint8_t)((utc >> 8) & 0xFFu),
+        (uint8_t)((utc >> 16) & 0xFFu), (uint8_t)((utc >> 24) & 0xFFu)
+    };
+    gb_tlv_list tlvs;
+    gb_tlv_list_init(&tlvs);
+    bool ok = gb_tlv_list_add(&tlvs, 0x00, config->did, 11) &&
+              gb_tlv_list_add(&tlvs, 0x01, utc_bytes, 4) &&
+              gb_tlv_list_add(&tlvs, 0x02, unit_id, 11) &&
+              gb_tlv_list_add(&tlvs, 0x03, (const uint8_t *)unit_name_text,
+                              strlen(unit_name_text));
+    gb_buf plain;
+    gb_buf_init(&plain);
+    ok = ok && gb_tlv8_encode(&tlvs, &plain);
+    gb_tlv_list_free(&tlvs);
+    static const uint8_t nonce_prov[12] = { 0x43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint8_t sealed[256];
+    size_t sealed_len = 0;
+    ok = ok && gb_aes_ccm_seal(sk, nonce_prov, 12, NULL, 0, plain.data, plain.len,
+                               8, sealed, &sealed_len);
+    gb_buf_free(&plain);
+    if (!ok) return false;
+    if (!client_send_plain(h, GB_OP_PROVISION_CONFIG, sealed, sealed_len)) return false;
+    if (!client_pop_plain(h, buf, sizeof(buf), &len)) return false;
+    if (buf[0] != GB_OP_PROVISION_RESULT || len < 2 || buf[1] != GB_ASSOC_SUCCESS)
+        return false;
+    uint8_t ltk_digest[32];
+    gb_sha256(ltk, 16, ltk_digest);
+    memcpy(ltk_id, ltk_digest, 4);
+    return true;
+}
+
+static bool build_netconfig_tlv(gb_buf *out, const char *ssid, const char *password,
+                                const uint8_t *vendor, size_t vendor_len)
+{
+    gb_buf_init(out);
+    static const uint8_t country[2] = { 'C', 'N' };
+    static const uint8_t bssid[6] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+    static const uint8_t channel[2] = { 0x06, 0x00 };
+    return append_tlv8_byte(out, 0x01, (const uint8_t *)ssid, strlen(ssid)) &&
+           append_tlv8_byte(out, 0x02, (const uint8_t *)password, strlen(password)) &&
+           append_tlv8_byte(out, 0x03, country, sizeof(country)) &&
+           append_tlv8_byte(out, 0x04, bssid, sizeof(bssid)) &&
+           append_tlv8_byte(out, 0x05, channel, sizeof(channel)) &&
+           (!vendor || append_tlv8_byte(out, 0x0F, vendor, vendor_len));
+}
+
+static bool send_netconfig(harness *h, const gb_buf *tlv, uint8_t rsp[2])
+{
+    uint8_t buf[64];
+    size_t len = 0;
+    if (!client_session_send(h, GB_OP_NETCONFIG_REQ, tlv->data, tlv->len))
+        return false;
+    if (!client_pop_encrypted(h, buf, sizeof(buf), &len)) return false;
+    if (len != 3 || buf[0] != GB_OP_NETCONFIG_RSP) return false;
+    rsp[0] = buf[1];
+    rsp[1] = buf[2];
+    return true;
+}
+
+static void test_ble_netconfig(void)
+{
+    GbProduct *product = make_test_product();
+    CHECK(product != NULL);
+    if (!product) return;
+
+    gb_server_config config;
+    make_test_config(&config, product);
+    config.netconfig_status_report = true;
+    gb_reliable_config transport_config;
+    gb_reliable_config_default(&transport_config);
+    transport_config.mss = 16; /* ATT_MTU 23 -> MSS 16 */
+
+    harness h;
+    CHECK(harness_init(&h, product, &config, &transport_config));
+    h.ble = true;
+    h.ble_handle = 5;
+    h.ble_att_mtu = 23;
+    gb_peer_set_ble(&h.peer, 5);
+
+    netconfig_capture capture;
+    memset(&capture, 0, sizeof(capture));
+    gb_server_set_netconfig_callback(h.server, capture_netconfig, &capture);
+
+    CHECK(harness_sync(&h));
+    CHECK(h.has_send_peer);
+    CHECK_INT_EQ(h.last_send_peer.bearer, GB_PEER_BEARER_BLE);
+    CHECK_INT_EQ(h.last_send_peer.handle, 5);
+
+    uint8_t ltk[16];
+    uint8_t ltk_id[4];
+    CHECK(ble_provision_acl(&h, &config, ltk, ltk_id));
+    CHECK_INT_EQ(gb_server_acl_count(h.server), 1);
+
+    CHECK(establish_session(&h, ltk, ltk_id, 0x2222u, TEST_UTC_SESSION));
+    gb_server_snapshot snapshot;
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 1);
+
+    /* Encrypted request over BLE uses a 4-byte MIC and survives MSS 16 fragmentation. */
+    uint8_t buf[1024];
+    size_t len = 0;
+    CHECK(client_session_send(&h, GB_OP_PRODUCT_INFO_REQ, NULL, 0));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK(len >= 2);
+    CHECK_INT_EQ(buf[0], GB_OP_PRODUCT_INFO_RSP);
+
+    /* Full NetConfigReq with every TLV, including 60-byte vendor data. */
+    uint8_t vendor[60];
+    for (size_t i = 0; i < sizeof(vendor); i++) vendor[i] = (uint8_t)i;
+    gb_buf tlv;
+    CHECK(build_netconfig_tlv(&tlv, "TestWifi", "password123", vendor, sizeof(vendor)));
+    capture.result = GB_NETCONFIG_SUCCESS;
+    uint8_t rsp[2] = { 0xFF, 0xFF };
+    CHECK(send_netconfig(&h, &tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_SUCCESS);
+    CHECK_INT_EQ(rsp[1], 1);
+    CHECK_INT_EQ(capture.calls, 1);
+    CHECK_STR_EQ(capture.ssid, "TestWifi");
+    CHECK_STR_EQ(capture.password, "password123");
+    CHECK(capture.has_country);
+    CHECK_STR_EQ(capture.country, "CN");
+    CHECK(capture.has_bssid);
+    static const uint8_t expected_bssid[6] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+    CHECK_BYTES_EQ(capture.bssid, expected_bssid, 6);
+    CHECK(capture.has_channel);
+    CHECK_INT_EQ(capture.channel, 6);
+    CHECK_INT_EQ(capture.vendor_len, sizeof(vendor));
+    if (capture.vendor_len == sizeof(vendor))
+        CHECK_BYTES_EQ(capture.vendor, vendor, sizeof(vendor));
+    gb_buf_free(&tlv);
+
+    /* NetConfigResult (0x51) is encrypted with the 4-byte MIC session cipher. */
+    uint64_t now = gb_platform_monotonic_ms();
+    CHECK(gb_server_report_netconfig_result(h.server, GB_NETCONFIG_SUCCESS));
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_NETCONFIG_RESULT);
+    CHECK_INT_EQ(buf[1], GB_NETCONFIG_SUCCESS);
+    CHECK(gb_server_report_netconfig_result(h.server,
+                                            GB_NETCONFIG_ERR_ASSOC_AUTH_FAIL));
+    now = gb_platform_monotonic_ms();
+    CHECK(harness_pump(&h, now));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 2);
+    CHECK_INT_EQ(buf[0], GB_OP_NETCONFIG_RESULT);
+    CHECK_INT_EQ(buf[1], GB_NETCONFIG_ERR_ASSOC_AUTH_FAIL);
+
+    /* Callback error is echoed in NetConfigResp with StatusReport=0. */
+    CHECK(build_netconfig_tlv(&tlv, "TestWifi", "password123", NULL, 0));
+    capture.result = GB_NETCONFIG_ERR_SCAN_NAME_NOT_FOUND;
+    CHECK(send_netconfig(&h, &tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_ERR_SCAN_NAME_NOT_FOUND);
+    CHECK_INT_EQ(rsp[1], 0);
+    CHECK_INT_EQ(capture.calls, 2);
+
+    /* Invalid TLVs (missing password, truncated, duplicate SSID) -> 11 + 0. */
+    gb_buf free_tlv;
+    gb_buf_init(&free_tlv);
+    CHECK(append_tlv8_byte(&free_tlv, 0x01, (const uint8_t *)"TestWifi", 8));
+    CHECK(send_netconfig(&h, &free_tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_ERR_BAND_UNSUPPORTED);
+    CHECK_INT_EQ(rsp[1], 0);
+    CHECK_INT_EQ(capture.calls, 2);
+    uint8_t truncated[4] = { 0x01, 0x08, 'a', 'b' };
+    CHECK(client_session_send(&h, GB_OP_NETCONFIG_REQ, truncated, sizeof(truncated)));
+    CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    CHECK_INT_EQ(len, 3);
+    CHECK_INT_EQ(buf[0], GB_OP_NETCONFIG_RSP);
+    CHECK_INT_EQ(buf[1], GB_NETCONFIG_ERR_BAND_UNSUPPORTED);
+    CHECK_INT_EQ(buf[2], 0);
+    gb_buf_free(&free_tlv);
+
+    /* Disconnect releases the BLE peer/session; result reporting then fails. */
+    gb_server_ble_disconnected(h.server, h.ble_handle);
+    gb_server_snapshot_get(h.server, gb_platform_monotonic_ms(), &snapshot);
+    CHECK_INT_EQ(snapshot.session_count, 0);
+    CHECK(!gb_server_report_netconfig_result(h.server, GB_NETCONFIG_SUCCESS));
+
+    harness_free(&h);
+
+    /* StatusReport=0 configuration, plus non-ALL permission rejection. */
+    gb_server_config quiet_config;
+    make_test_config(&quiet_config, product);
+    quiet_config.netconfig_status_report = false;
+    harness h2;
+    CHECK(harness_init(&h2, product, &quiet_config, NULL));
+    h2.ble = true;
+    h2.ble_handle = 7;
+    h2.ble_att_mtu = 23;
+    gb_peer_set_ble(&h2.peer, 7);
+    memset(&capture, 0, sizeof(capture));
+    gb_server_set_netconfig_callback(h2.server, capture_netconfig, &capture);
+    CHECK(harness_sync(&h2));
+
+    /* Direct ACL installation: one READ-only record and one ALL record. */
+    gb_acl_record records[2];
+    memset(records, 0, sizeof(records));
+    uint8_t read_ltk[16];
+    uint8_t all_ltk[16];
+    for (size_t i = 0; i < 16; i++) {
+        read_ltk[i] = (uint8_t)(0x40 + i);
+        all_ltk[i] = (uint8_t)(0x60 + i);
+    }
+    uint8_t read_digest[32];
+    uint8_t all_digest[32];
+    gb_sha256(read_ltk, 16, read_digest);
+    gb_sha256(all_ltk, 16, all_digest);
+    memcpy(records[0].ltk, read_ltk, 16);
+    memcpy(records[0].ltk_id, read_digest, 4);
+    memcpy(records[0].cfg_ltk_id, read_digest, 4);
+    records[0].permission = GB_ACL_PERMISSION_READ;
+    memcpy(records[1].ltk, all_ltk, 16);
+    memcpy(records[1].ltk_id, all_digest, 4);
+    memcpy(records[1].cfg_ltk_id, all_digest, 4);
+    records[1].permission = GB_ACL_PERMISSION_ALL;
+    CHECK(gb_server_set_acl(h2.server, records, 2));
+
+    CHECK(establish_session(&h2, read_ltk, records[0].ltk_id, 0x3333u, TEST_UTC_SESSION));
+    CHECK(build_netconfig_tlv(&tlv, "QuietWifi", "password123", NULL, 0));
+    CHECK(send_netconfig(&h2, &tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_ERR_BAND_UNSUPPORTED);
+    CHECK_INT_EQ(rsp[1], 0);
+    CHECK_INT_EQ(capture.calls, 0);
+    gb_buf_free(&tlv);
+
+    CHECK(establish_session(&h2, all_ltk, records[1].ltk_id, 0x4444u, TEST_UTC_SESSION));
+    CHECK(build_netconfig_tlv(&tlv, "QuietWifi", "password123", NULL, 0));
+    capture.result = GB_NETCONFIG_SUCCESS;
+    CHECK(send_netconfig(&h2, &tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_SUCCESS);
+    CHECK_INT_EQ(rsp[1], 0);
+    CHECK_INT_EQ(capture.calls, 1);
+    gb_buf_free(&tlv);
+    harness_free(&h2);
+
+    /* IP bearer peers are rejected for NetConfigReq. */
+    gb_server_config ip_config;
+    make_test_config(&ip_config, product);
+    ip_config.netconfig_status_report = true;
+    harness h3;
+    CHECK(harness_init(&h3, product, &ip_config, NULL));
+    memset(&capture, 0, sizeof(capture));
+    gb_server_set_netconfig_callback(h3.server, capture_netconfig, &capture);
+    CHECK(harness_sync(&h3));
+    CHECK(gb_server_set_acl(h3.server, &records[1], 1));
+    CHECK(establish_session(&h3, all_ltk, records[1].ltk_id, 0x5555u, TEST_UTC_SESSION));
+    CHECK(build_netconfig_tlv(&tlv, "IpWifi", "password123", NULL, 0));
+    capture.result = GB_NETCONFIG_SUCCESS;
+    CHECK(send_netconfig(&h3, &tlv, rsp));
+    CHECK_INT_EQ(rsp[0], GB_NETCONFIG_ERR_BAND_UNSUPPORTED);
+    CHECK_INT_EQ(rsp[1], 0);
+    CHECK_INT_EQ(capture.calls, 0);
+    CHECK(!gb_server_report_netconfig_result(h3.server, GB_NETCONFIG_SUCCESS));
+    gb_buf_free(&tlv);
+    harness_free(&h3);
+
+    /* Default configuration leaves NetConfigResult reporting off. */
+    gb_server_config defaults;
+    gb_server_config_init(&defaults);
+    CHECK(!defaults.netconfig_status_report);
+
+    GbProduct_Delete(product);
+}
+
 int main(void)
 {
     TEST_RUN(test_full_flow);
     TEST_RUN(test_association_errors);
+    TEST_RUN(test_ble_netconfig);
     return test_summary("stack");
 }

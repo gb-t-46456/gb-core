@@ -20,8 +20,6 @@ typedef struct
     char                        did[GB_MODEL_DEVICE_ID_LENGTH + 1];
     char                        serialNumber[GB_MODEL_SERIAL_NUMBER_LENGTH + 1];
     char                        type[GB_MODEL_DEVICE_TYPE_LENGTH + 1];
-    uint16_t                    productId;
-    uint16_t                    productVersion;
 } GbProductConfig;
 
 GB_END_DECLS

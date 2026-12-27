@@ -327,4 +327,5 @@ void gb_server_handle_session_finish(gb_server *server, const uint8_t *data,
         (void)gb_server_sync_utc(server, utc, now);
     memset(&completed, 0, sizeof(completed));
     gb_server_notify_state(server);
+    gb_server_ota_on_session_established(server, slot);
 }

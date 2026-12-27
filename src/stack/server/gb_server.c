@@ -588,7 +588,34 @@ static void handle_business_payload(gb_server *server, const uint8_t *payload,
             break;
         case GB_OP_NETCONFIG_RSP:
         case GB_OP_NETCONFIG_RESULT:
+        case GB_OP_OTA_AVAILABLE_REQ:
+        case GB_OP_OTA_PROGRESS_REPORT:
             gb_server_log(server, GB_LOG_DEBUG, "业务", "忽略设备侧响应操作码", "", peer);
+            break;
+        case GB_OP_OTA_AVAILABLE_RSP:
+            gb_server_handle_ota_available_rsp(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_OTA_VERSION_REQ:
+            gb_server_handle_ota_version_req(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_OTA_VERSION_RSP:
+        case GB_OP_OTA_UPGRADE_RSP:
+        case GB_OP_OTA_START_RSP:
+        case GB_OP_OTA_TRANSFER_RSP:
+        case GB_OP_OTA_STATUS_RSP:
+            gb_server_log(server, GB_LOG_DEBUG, "OTA", "忽略设备侧 OTA 响应操作码", "", peer);
+            break;
+        case GB_OP_OTA_UPGRADE_REQ:
+            gb_server_handle_ota_upgrade_req(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_OTA_START_REQ:
+            gb_server_handle_ota_start_req(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_OTA_TRANSFER_REQ:
+            gb_server_handle_ota_transfer_req(server, data, data_len, reply_did, peer, session);
+            break;
+        case GB_OP_OTA_STATUS_REQ:
+            gb_server_handle_ota_status_req(server, data, data_len, reply_did, peer, session);
             break;
         case GB_OP_SESSION_REQ:
         case GB_OP_SESSION_RSP:
@@ -649,6 +676,13 @@ static void handle_business_payload(gb_server *server, const uint8_t *payload,
     case GB_OP_HEARTBEAT:
     case GB_OP_ASSOC_DELETE_NOTIFY:
     case GB_OP_NETCONFIG_REQ:
+    case GB_OP_OTA_AVAILABLE_REQ: case GB_OP_OTA_AVAILABLE_RSP:
+    case GB_OP_OTA_VERSION_REQ: case GB_OP_OTA_VERSION_RSP:
+    case GB_OP_OTA_UPGRADE_REQ: case GB_OP_OTA_UPGRADE_RSP:
+    case GB_OP_OTA_START_REQ: case GB_OP_OTA_START_RSP:
+    case GB_OP_OTA_TRANSFER_REQ: case GB_OP_OTA_TRANSFER_RSP:
+    case GB_OP_OTA_PROGRESS_REPORT: case GB_OP_OTA_STATUS_REQ:
+    case GB_OP_OTA_STATUS_RSP:
         gb_server_log(server, GB_LOG_WARNING, "安全", "该操作码需要已建立的加密会话，忽略", "", peer);
         break;
     case 0x12u: case 0x14u: case 0x16u: case 0x18u: case 0x1Au:

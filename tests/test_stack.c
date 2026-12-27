@@ -2397,10 +2397,675 @@ static void test_ble_netconfig(void)
     GbProduct_Delete(product);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* OTA (IF-12) helpers and tests                                       */
+/* ------------------------------------------------------------------ */
+
+typedef struct ota_capture {
+    int version_calls;
+    int upgrade_calls;
+    int status_calls;
+    int available_calls;
+    uint8_t last_available_ret;
+    uint8_t upgrade_ret;
+    uint8_t ready;
+    uint32_t delay;
+    char reason[64];
+    bool has_last_request;
+    gb_ota_upgrade_request last_request;
+    uint32_t last_job_id;
+    bool use_status_callback;
+    bool status_available;
+    gb_ota_status status;
+    bool version_supported;
+} ota_capture;
+
+static bool capture_ota_version(void *user, char *out, size_t out_cap)
+{
+    ota_capture *c = (ota_capture *)user;
+    c->version_calls++;
+    if (!c->version_supported) return false;
+    const char *version = "1.0.0";
+    size_t len = strlen(version);
+    if (len + 1 > out_cap) return false;
+    memcpy(out, version, len + 1);
+    return true;
+}
+
+static uint8_t capture_ota_upgrade(void *user, uint32_t job_id,
+                                   const gb_ota_upgrade_request *request,
+                                   gb_ota_upgrade_decision *decision)
+{
+    ota_capture *c = (ota_capture *)user;
+    c->upgrade_calls++;
+    c->last_job_id = job_id;
+    c->last_request = *request;
+    c->has_last_request = true;
+    decision->upgrade_ready = c->ready;
+    decision->delay_seconds = c->delay;
+    strncpy(decision->reason, c->reason, sizeof(decision->reason) - 1);
+    return c->upgrade_ret;
+}
+
+static bool capture_ota_status(void *user, gb_ota_status *status)
+{
+    ota_capture *c = (ota_capture *)user;
+    c->status_calls++;
+    if (!c->use_status_callback) return false;
+    if (!c->status_available) return false;
+    *status = c->status;
+    return true;
+}
+
+static void capture_ota_available_result(void *user, uint8_t ret_code)
+{
+    ota_capture *c = (ota_capture *)user;
+    c->available_calls++;
+    c->last_available_ret = ret_code;
+}
+
+static bool ota_decode_tlvs(const uint8_t *data, size_t len, gb_tlv_list *list)
+{
+    gb_tlv_list_init(list);
+    return gb_tlv8_decode(data, len, list);
+}
+
+static const gb_tlv_item *ota_tlv(const gb_tlv_list *list, uint8_t tag)
+{
+    for (size_t i = 0; i < list->count; i++) {
+        if (list->items[i].tag == tag) return &list->items[i];
+    }
+    return NULL;
+}
+
+static bool install_two_acl(harness *h, gb_acl_record records[2])
+{
+    memset(records, 0, sizeof(gb_acl_record) * 2);
+    uint8_t read_ltk[16];
+    uint8_t all_ltk[16];
+    for (size_t i = 0; i < 16; i++) {
+        read_ltk[i] = (uint8_t)(0x40 + i);
+        all_ltk[i] = (uint8_t)(0x60 + i);
+    }
+    uint8_t read_digest[32];
+    uint8_t all_digest[32];
+    gb_sha256(read_ltk, 16, read_digest);
+    gb_sha256(all_ltk, 16, all_digest);
+    memcpy(records[0].ltk, read_ltk, 16);
+    memcpy(records[0].ltk_id, read_digest, 4);
+    memcpy(records[0].cfg_ltk_id, read_digest, 4);
+    records[0].permission = GB_ACL_PERMISSION_READ;
+    memcpy(records[1].ltk, all_ltk, 16);
+    memcpy(records[1].ltk_id, all_digest, 4);
+    memcpy(records[1].cfg_ltk_id, all_digest, 4);
+    records[1].permission = GB_ACL_PERMISSION_ALL;
+    return gb_server_set_acl(h->server, records, 2);
+}
+
+static void test_ota(void)
+{
+    GbProduct *product = make_test_product();
+    CHECK(product != NULL);
+    if (!product) return;
+
+    gb_server_config config;
+    make_test_config(&config, product);
+    harness h;
+    CHECK(harness_init(&h, product, &config, NULL));
+    ota_capture cap;
+    memset(&cap, 0, sizeof(cap));
+    cap.ready = GB_OTA_READY_NOW;
+    cap.version_supported = true;
+    gb_server_ota_ops ops;
+    memset(&ops, 0, sizeof(ops));
+    ops.get_current_version = capture_ota_version;
+    ops.upgrade_request = capture_ota_upgrade;
+    ops.query_status = capture_ota_status;
+    ops.available_result = capture_ota_available_result;
+    gb_server_set_ota_callbacks(h.server, &ops, &cap);
+
+    CHECK(harness_sync(&h));
+    gb_acl_record records[2];
+    CHECK(install_two_acl(&h, records));
+    CHECK(establish_session(&h, records[1].ltk, records[1].ltk_id, 0x6001u,
+                            TEST_UTC_SESSION));
+
+    uint8_t buf[512];
+    size_t len = 0;
+
+    /* 0x64 current version. */
+    {
+        uint8_t txid = 0x11;
+        CHECK(client_session_send(&h, GB_OP_OTA_VERSION_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 4);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_VERSION_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_SUCCESS);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 3, len - 3, &tlvs));
+        const gb_tlv_item *v = ota_tlv(&tlvs, 0x01);
+        CHECK(v != NULL && v->length == 5);
+        if (v && v->length == 5) CHECK(memcmp(v->value, "1.0.0", 5) == 0);
+        gb_tlv_list_free(&tlvs);
+        CHECK_INT_EQ(cap.version_calls, 1);
+    }
+
+    /* 0x64 unsupported when no version callback yields a value -> 37. */
+    cap.version_supported = false;
+    {
+        uint8_t txid = 0x12;
+        CHECK(client_session_send(&h, GB_OP_OTA_VERSION_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_VERSION_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_ERR_NOT_SUPPORTED);
+    }
+    cap.version_supported = true;
+
+    /* 0x6D before any task -> RetCode 19 + DeviceID + Progress 0. */
+    {
+        uint8_t txid = 0x21;
+        CHECK(client_session_send(&h, GB_OP_OTA_STATUS_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 1 + 1 + 1 + 11 + 1);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_STATUS_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_ERR_JOB_NOT_FOUND);
+        CHECK_BYTES_EQ(buf + 3, config.did, 11);
+        CHECK_INT_EQ(buf[14], 0);
+    }
+
+    /* 0x66 malformed TLV / unknown hash algorithm / non-HTTPS URL -> error. */
+    {
+        gb_buf req;
+        gb_buf_init(&req);
+        uint8_t txid = 0x31;
+        CHECK(gb_buf_append_byte(&req, txid));
+        CHECK(append_tlv8_byte(&req, 0x01, (const uint8_t *)"\x01\x02", 2)); /* Size len!=4 */
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[0] == GB_OP_OTA_UPGRADE_RSP && buf[1] == txid &&
+              buf[2] == GB_OTA_ERR_MISSING_PARAM);
+        gb_buf_free(&req);
+        CHECK_INT_EQ(cap.upgrade_calls, 0);
+
+        gb_buf_init(&req);
+        CHECK(gb_buf_append_byte(&req, txid));
+        uint8_t alg = 3;
+        CHECK(append_tlv8_byte(&req, 0x03, &alg, 1));
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[2] == GB_OTA_ERR_NOT_SUPPORTED);
+        gb_buf_free(&req);
+
+        gb_buf_init(&req);
+        CHECK(gb_buf_append_byte(&req, txid));
+        const char *http = "http://example.com/fw.bin";
+        CHECK(append_tlv8_byte(&req, 0x06, (const uint8_t *)http, strlen(http)));
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[2] == GB_OTA_ERR_MISSING_PARAM);
+        gb_buf_free(&req);
+
+        /* Truncated TLV body. */
+        uint8_t truncated[4] = { txid, 0x01, 0x04, 0xAA };
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, truncated,
+                                  sizeof(truncated)));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[2] == GB_OTA_ERR_MISSING_PARAM);
+        CHECK_INT_EQ(cap.upgrade_calls, 0);
+    }
+
+    /* 0x66 rejected by callback -> RetCode only. */
+    {
+        cap.upgrade_ret = GB_OTA_ERR_IN_PROGRESS;
+        cap.reason[0] = '\0';
+        gb_buf req;
+        gb_buf_init(&req);
+        uint8_t txid = 0x32;
+        CHECK(gb_buf_append_byte(&req, txid));
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[0] == GB_OP_OTA_UPGRADE_RSP &&
+              buf[1] == txid && buf[2] == GB_OTA_ERR_IN_PROGRESS);
+        CHECK_INT_EQ(cap.upgrade_calls, 1);
+        gb_buf_free(&req);
+        cap.upgrade_ret = GB_OTA_SUCCESS;
+    }
+
+    /* 0x66 with every field, callback accepts immediately (Ready=1). */
+    uint32_t accepted_job_id = 0;
+    {
+        const char *url = "https://product.openxiot.cn/fw/2.0.0.bin";
+        const char *note = "Bug fixes";
+        uint8_t hash[32];
+        for (size_t i = 0; i < sizeof(hash); i++) hash[i] = (uint8_t)(0xA0 + i);
+        uint8_t size_bytes[4] = { 0x00, 0x00, 0x10, 0x00 };
+        uint8_t alg = GB_OTA_HASH_ALG_SHA256;
+        uint8_t extend[2] = { 0xDE, 0xAD };
+        gb_buf req;
+        gb_buf_init(&req);
+        uint8_t txid = 0x33;
+        cap.ready = GB_OTA_READY_NOW;
+        cap.reason[0] = '\0';
+        CHECK(gb_buf_append_byte(&req, txid));
+        CHECK(append_tlv8_byte(&req, 0x01, size_bytes, 4));
+        CHECK(append_tlv8_byte(&req, 0x02, hash, 32));
+        CHECK(append_tlv8_byte(&req, 0x03, &alg, 1));
+        CHECK(append_tlv8_byte(&req, 0x04, (const uint8_t *)"1.0.0", 5));
+        CHECK(append_tlv8_byte(&req, 0x05, (const uint8_t *)"2.0.0", 5));
+        CHECK(append_tlv8_byte(&req, 0x06, (const uint8_t *)url, strlen(url)));
+        CHECK(append_tlv8_byte(&req, 0x07, (const uint8_t *)note, strlen(note)));
+        CHECK(append_tlv8_byte(&req, 0x08, extend, sizeof(extend)));
+        /* Unknown tags are ignored. */
+        CHECK(append_tlv8_byte(&req, 0x7F, extend, 1));
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_UPGRADE_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_SUCCESS);
+        CHECK(cap.has_last_request);
+        CHECK(cap.last_request.has_size && cap.last_request.size == 0x00100000u);
+        CHECK(cap.last_request.has_hash && cap.last_request.hash_len == 32);
+        CHECK(memcmp(cap.last_request.hash, hash, 32) == 0);
+        CHECK(cap.last_request.has_hash_alg &&
+              cap.last_request.hash_alg == GB_OTA_HASH_ALG_SHA256);
+        CHECK_STR_EQ(cap.last_request.current_version, "1.0.0");
+        CHECK_STR_EQ(cap.last_request.new_version, "2.0.0");
+        CHECK_STR_EQ(cap.last_request.url, url);
+        CHECK_STR_EQ(cap.last_request.release_note, note);
+        CHECK(cap.last_request.has_extend && cap.last_request.extend_len == 2);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 3, len - 3, &tlvs));
+        const gb_tlv_item *ready = ota_tlv(&tlvs, 0x01);
+        CHECK(ready != NULL && ready->length == 1 && ready->value[0] == GB_OTA_READY_NOW);
+        const gb_tlv_item *job = ota_tlv(&tlvs, 0x02);
+        CHECK(job != NULL && job->length == 4);
+        if (job && job->length == 4)
+            CHECK_INT_EQ(read_u32_le(job->value), cap.last_job_id);
+        CHECK(cap.last_job_id != 0);
+        CHECK(ota_tlv(&tlvs, 0x03) == NULL);
+        gb_tlv_list_free(&tlvs);
+        gb_buf_free(&req);
+        gb_ota_status status;
+        memset(&status, 0, sizeof(status));
+        CHECK(gb_server_ota_get_status(h.server, &status));
+        CHECK(status.has_task && status.job_id == cap.last_job_id);
+        accepted_job_id = status.job_id;
+        CHECK_STR_EQ(status.new_version, "2.0.0");
+        CHECK_INT_EQ(status.progress, 0);
+    }
+
+    /* 0x66 accepted with delay (Ready=2) -> delay TLV, no task stored. */
+    {
+        gb_buf req;
+        gb_buf_init(&req);
+        uint8_t txid = 0x34;
+        cap.ready = GB_OTA_READY_DELAY;
+        cap.delay = 30;
+        strcpy(cap.reason, "night window");
+        CHECK(gb_buf_append_byte(&req, txid));
+        CHECK(append_tlv8_byte(&req, 0x05, (const uint8_t *)"3.0.0", 5));
+        CHECK(client_session_send(&h, GB_OP_OTA_UPGRADE_REQ, req.data, req.len));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 3 && buf[2] == GB_OTA_SUCCESS);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 3, len - 3, &tlvs));
+        const gb_tlv_item *ready = ota_tlv(&tlvs, 0x01);
+        CHECK(ready != NULL && ready->length == 1 &&
+              ready->value[0] == GB_OTA_READY_DELAY);
+        const gb_tlv_item *delay = ota_tlv(&tlvs, 0x03);
+        CHECK(delay != NULL && delay->length == 4 && read_u32_le(delay->value) == 30);
+        const gb_tlv_item *reason = ota_tlv(&tlvs, 0x04);
+        CHECK(reason != NULL && reason->length == strlen("night window") &&
+              memcmp(reason->value, "night window", reason->length) == 0);
+        CHECK(ota_tlv(&tlvs, 0x02) == NULL);
+        gb_tlv_list_free(&tlvs);
+        gb_buf_free(&req);
+        cap.ready = GB_OTA_READY_NOW;
+        cap.reason[0] = '\0';
+        /* Server task state unchanged (still job from previous accepted upgrade). */
+        gb_ota_status status;
+        CHECK(gb_server_ota_get_status(h.server, &status));
+        CHECK_STR_EQ(status.new_version, "2.0.0");
+    }
+
+    /* 0x68 / 0x6A are path B/C only -> 37 with DeviceID echoed. */
+    {
+        uint8_t txid = 0x41;
+        CHECK(client_session_send(&h, GB_OP_OTA_START_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 1 + 1 + 1 + 11 + 1);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_START_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_ERR_NOT_SUPPORTED);
+        CHECK_BYTES_EQ(buf + 3, config.did, 11);
+        CHECK_INT_EQ(buf[14], 1);
+
+        uint8_t tx = 0x42;
+        CHECK(client_session_send(&h, GB_OP_OTA_TRANSFER_REQ, &tx, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 1 + 1 + 1 + 11 + 4 + 4);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_TRANSFER_RSP);
+        CHECK_INT_EQ(buf[1], tx);
+        CHECK_INT_EQ(buf[2], GB_OTA_ERR_NOT_SUPPORTED);
+        CHECK_BYTES_EQ(buf + 3, config.did, 11);
+        CHECK_INT_EQ(read_u32_le(buf + 14), 0);
+        CHECK_INT_EQ(read_u32_le(buf + 18), 0);
+    }
+
+    /* 0x6C progress reports. */
+    {
+        CHECK(gb_server_ota_report_progress(h.server, 42));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        CHECK_INT_EQ(buf[1], 42);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 2, len - 2, &tlvs));
+        CHECK(ota_tlv(&tlvs, 0x01) == NULL);
+        const gb_tlv_item *job = ota_tlv(&tlvs, 0x02);
+        CHECK(job != NULL && job->length == 4 &&
+              read_u32_le(job->value) == accepted_job_id);
+        gb_tlv_list_free(&tlvs);
+
+        /* Clamped to 100. */
+        CHECK(gb_server_ota_report_progress(h.server, 120));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        CHECK_INT_EQ(buf[1], 100);
+    }
+
+    /* 0x6C final failure result. */
+    {
+        CHECK(gb_server_ota_report_result(h.server, false, GB_OTA_ERR_HASH_MISMATCH,
+                                          NULL));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        CHECK_INT_EQ(buf[1], 100);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 2, len - 2, &tlvs));
+        const gb_tlv_item *st = ota_tlv(&tlvs, 0x01);
+        CHECK(st != NULL && st->length == 1 && st->value[0] == GB_OTA_STATUS_FAILED);
+        const gb_tlv_item *err = ota_tlv(&tlvs, 0x03);
+        CHECK(err != NULL && err->length == 2 &&
+              read_u16_le(err->value) == GB_OTA_ERR_HASH_MISMATCH);
+        CHECK(ota_tlv(&tlvs, 0x04) == NULL);
+        gb_tlv_list_free(&tlvs);
+    }
+
+    /* 0x6C final success result includes NewVersion. */
+    {
+        CHECK(gb_server_ota_report_result(h.server, true, 0, "2.0.0"));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        CHECK_INT_EQ(buf[1], 100);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 2, len - 2, &tlvs));
+        const gb_tlv_item *st = ota_tlv(&tlvs, 0x01);
+        CHECK(st != NULL && st->length == 1 && st->value[0] == GB_OTA_STATUS_SUCCESS);
+        const gb_tlv_item *ver = ota_tlv(&tlvs, 0x04);
+        CHECK(ver != NULL && ver->length == 5 &&
+              memcmp(ver->value, "2.0.0", 5) == 0);
+        CHECK(ota_tlv(&tlvs, 0x03) == NULL);
+        gb_tlv_list_free(&tlvs);
+    }
+
+    /* 0x6D after final success (uses query_status callback when available). */
+    {
+        cap.use_status_callback = true;
+        memset(&cap.status, 0, sizeof(cap.status));
+        cap.status.has_task = true;
+        cap.status.job_id = 0x11223344u;
+        strcpy(cap.status.new_version, "2.0.0");
+        cap.status.progress = 100;
+        cap.status.has_upgrade_status = true;
+        cap.status.upgrade_status = GB_OTA_STATUS_SUCCESS;
+        cap.status_available = true;
+        uint8_t txid = 0x51;
+        CHECK(client_session_send(&h, GB_OP_OTA_STATUS_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 16);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_STATUS_RSP);
+        CHECK_INT_EQ(buf[1], txid);
+        CHECK_INT_EQ(buf[2], GB_OTA_SUCCESS);
+        CHECK_BYTES_EQ(buf + 3, config.did, 11);
+        CHECK_INT_EQ(buf[14], 100);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 15, len - 15, &tlvs));
+        const gb_tlv_item *st = ota_tlv(&tlvs, 0x01);
+        CHECK(st != NULL && st->length == 1 && st->value[0] == GB_OTA_STATUS_SUCCESS);
+        const gb_tlv_item *job = ota_tlv(&tlvs, 0x02);
+        CHECK(job != NULL && job->length == 4 && read_u32_le(job->value) == 0x11223344u);
+        const gb_tlv_item *ver = ota_tlv(&tlvs, 0x04);
+        CHECK(ver != NULL && ver->length == 5 &&
+              memcmp(ver->value, "2.0.0", 5) == 0);
+        gb_tlv_list_free(&tlvs);
+
+        /* query_status returns false -> 19, progress 0. */
+        cap.status_available = false;
+        uint8_t tx2 = 0x52;
+        CHECK(client_session_send(&h, GB_OP_OTA_STATUS_REQ, &tx2, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 15 && buf[2] == GB_OTA_ERR_JOB_NOT_FOUND && buf[14] == 0);
+        cap.use_status_callback = false;
+    }
+
+    /* 0x62/0x63 available report + txid matching. */
+    {
+        CHECK(gb_server_ota_report_available(h.server, true, "2.1.0", "fixes"));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 4);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_AVAILABLE_REQ);
+        uint8_t txid = buf[1];
+        CHECK_INT_EQ(buf[2], 1);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 3, len - 3, &tlvs));
+        const gb_tlv_item *ver = ota_tlv(&tlvs, 0x01);
+        CHECK(ver != NULL && ver->length == 5 &&
+              memcmp(ver->value, "2.1.0", 5) == 0);
+        const gb_tlv_item *note = ota_tlv(&tlvs, 0x02);
+        CHECK(note != NULL && note->length == 5 &&
+              memcmp(note->value, "fixes", 5) == 0);
+        gb_tlv_list_free(&tlvs);
+
+        /* Mismatched txid is ignored. */
+        uint8_t wrong[2] = { (uint8_t)(txid + 1), GB_OTA_SUCCESS };
+        CHECK(client_session_send(&h, GB_OP_OTA_AVAILABLE_RSP, wrong, 2));
+        CHECK_INT_EQ(cap.available_calls, 0);
+        uint8_t rsp[2] = { txid, GB_OTA_ERR_BUSY };
+        CHECK(client_session_send(&h, GB_OP_OTA_AVAILABLE_RSP, rsp, 2));
+        CHECK_INT_EQ(cap.available_calls, 1);
+        CHECK_INT_EQ(cap.last_available_ret, GB_OTA_ERR_BUSY);
+
+        /* No update variant carries no NewVersion TLV. */
+        CHECK(gb_server_ota_report_available(h.server, false, NULL, NULL));
+        CHECK(harness_pump(&h, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[0] == GB_OP_OTA_AVAILABLE_REQ && buf[2] == 0);
+        /* Invalid version rejected without transmitting. */
+        CHECK(!gb_server_ota_report_available(h.server, true, "", NULL));
+        CHECK(!client_pop_encrypted(&h, buf, sizeof(buf), &len));
+    }
+
+    /* 0x64 and 0x66 permission checks with READ-only session. */
+    {
+        harness hr;
+        CHECK(harness_init(&hr, product, &config, NULL));
+        ota_capture rcap;
+        memset(&rcap, 0, sizeof(rcap));
+        rcap.ready = GB_OTA_READY_NOW;
+        rcap.version_supported = true;
+        gb_server_ota_ops rops;
+        memset(&rops, 0, sizeof(rops));
+        rops.get_current_version = capture_ota_version;
+        rops.upgrade_request = capture_ota_upgrade;
+        gb_server_set_ota_callbacks(hr.server, &rops, &rcap);
+        CHECK(harness_sync(&hr));
+        gb_acl_record rrecords[2];
+        CHECK(install_two_acl(&hr, rrecords));
+        CHECK(establish_session(&hr, rrecords[0].ltk, rrecords[0].ltk_id, 0x6002u,
+                                TEST_UTC_SESSION));
+        uint8_t txid = 0x61;
+        CHECK(client_session_send(&hr, GB_OP_OTA_VERSION_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len >= 4 && buf[0] == GB_OP_OTA_VERSION_RSP &&
+              buf[2] == GB_OTA_SUCCESS);
+        /* Read-only cannot send 0x66 / 0x68 / 0x6A -> 15. */
+        CHECK(client_session_send(&hr, GB_OP_OTA_UPGRADE_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[0] == GB_OP_OTA_UPGRADE_RSP &&
+              buf[2] == GB_OTA_ERR_UNAUTHORIZED);
+        CHECK_INT_EQ(rcap.upgrade_calls, 0);
+        CHECK(client_session_send(&hr, GB_OP_OTA_START_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len == 15 && buf[0] == GB_OP_OTA_START_RSP &&
+              buf[2] == GB_OTA_ERR_UNAUTHORIZED);
+        CHECK(client_session_send(&hr, GB_OP_OTA_TRANSFER_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len == 22 && buf[0] == GB_OP_OTA_TRANSFER_RSP &&
+              buf[2] == GB_OTA_ERR_UNAUTHORIZED);
+        /* Read-only can query status when a task/final status exists. */
+        CHECK(gb_server_ota_report_progress(hr.server, 10));
+        CHECK(harness_pump(&hr, gb_platform_monotonic_ms()));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        gb_ota_status hr_status;
+        memset(&hr_status, 0, sizeof(hr_status));
+        hr_status.has_task = true;
+        hr_status.job_id = 0x22334455u;
+        strcpy(hr_status.new_version, "2.0.0");
+        hr_status.progress = 10;
+        gb_server_ota_set_status(hr.server, &hr_status);
+        CHECK(client_session_send(&hr, GB_OP_OTA_STATUS_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len >= 21 && buf[0] == GB_OP_OTA_STATUS_RSP &&
+              buf[2] == GB_OTA_SUCCESS && buf[14] == 10);
+        CHECK_BYTES_EQ(buf + 3, config.did, 11);
+        /* Unsupported when no upgrade_request callback is installed. */
+        rops.upgrade_request = NULL;
+        gb_server_set_ota_callbacks(hr.server, &rops, &rcap);
+        CHECK(establish_session(&hr, rrecords[1].ltk, rrecords[1].ltk_id, 0x6003u,
+                                TEST_UTC_SESSION));
+        CHECK(client_session_send(&hr, GB_OP_OTA_UPGRADE_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&hr, buf, sizeof(buf), &len));
+        CHECK(len == 3 && buf[2] == GB_OTA_ERR_NOT_SUPPORTED);
+        harness_free(&hr);
+    }
+
+    /* Deferred 0x6C delivery when no read session is connected at report time. */
+    {
+        harness hd;
+        CHECK(harness_init(&hd, product, &config, NULL));
+        CHECK(harness_sync(&hd));
+        ota_capture dcap;
+        memset(&dcap, 0, sizeof(dcap));
+        dcap.ready = GB_OTA_READY_NOW;
+        gb_server_ota_ops dops;
+        memset(&dops, 0, sizeof(dops));
+        dops.upgrade_request = capture_ota_upgrade;
+        gb_server_set_ota_callbacks(hd.server, &dops, &dcap);
+        gb_acl_record drecords[2];
+        CHECK(install_two_acl(&hd, drecords));
+        /* Establish an ALL session then send an upgrade accepted (task state). */
+        CHECK(establish_session(&hd, drecords[1].ltk, drecords[1].ltk_id, 0x6004u,
+                                TEST_UTC_SESSION));
+        CHECK(client_session_send(&hd, GB_OP_OTA_UPGRADE_REQ, (const uint8_t[]){0x71}, 1));
+        CHECK(client_pop_encrypted(&hd, buf, sizeof(buf), &len));
+        CHECK(len >= 8 && buf[0] == GB_OP_OTA_UPGRADE_RSP && buf[1] == 0x71 &&
+              buf[2] == GB_OTA_SUCCESS);
+        /* Remove session so reports are deferred. */
+        uint8_t close_reason = 0;
+        CHECK(client_session_send(&hd, GB_OP_SESSION_CLOSE, &close_reason, 1));
+        gb_server_snapshot snapshot;
+        gb_server_snapshot_get(hd.server, gb_platform_monotonic_ms(), &snapshot);
+        CHECK_INT_EQ(snapshot.session_count, 0);
+        CHECK(!gb_server_ota_report_progress(hd.server, 70));
+        CHECK(!gb_server_ota_report_result(hd.server, false, GB_OTA_ERR_DOWNLOAD_FAIL,
+                                           NULL));
+        /* Establishing a new read session flushes the pending final result. */
+        CHECK(establish_session(&hd, drecords[1].ltk, drecords[1].ltk_id, 0x6005u,
+                                TEST_UTC_SESSION));
+        CHECK(client_pop_encrypted(&hd, buf, sizeof(buf), &len));
+        CHECK(len >= 3);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_PROGRESS_REPORT);
+        CHECK_INT_EQ(buf[1], 70);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 2, len - 2, &tlvs));
+        const gb_tlv_item *st = ota_tlv(&tlvs, 0x01);
+        CHECK(st != NULL && st->length == 1 && st->value[0] == GB_OTA_STATUS_FAILED);
+        const gb_tlv_item *err = ota_tlv(&tlvs, 0x03);
+        CHECK(err != NULL && err->length == 2 &&
+              read_u16_le(err->value) == GB_OTA_ERR_DOWNLOAD_FAIL);
+        gb_tlv_list_free(&tlvs);
+        /* Pending flag cleared: a second session gets no stale report. */
+        CHECK(establish_session(&hd, drecords[1].ltk, drecords[1].ltk_id, 0x6006u,
+                                TEST_UTC_SESSION));
+        CHECK(!client_pop_encrypted(&hd, buf, sizeof(buf), &len));
+        harness_free(&hd);
+    }
+
+    /* gb_server_ota_set_status restores persisted state for 0x6D without sending. */
+    {
+        ops.query_status = NULL;
+        gb_server_set_ota_callbacks(h.server, &ops, &cap);
+        gb_ota_status restored;
+        memset(&restored, 0, sizeof(restored));
+        restored.has_task = true;
+        restored.job_id = 0xCAFEBABEu;
+        strcpy(restored.new_version, "4.0.0");
+        restored.progress = 55;
+        restored.has_upgrade_status = true;
+        restored.upgrade_status = GB_OTA_STATUS_FAILED;
+        restored.has_errno = true;
+        restored.errno_code = GB_OTA_ERR_VERIFY_FAIL;
+        gb_server_ota_set_status(h.server, &restored);
+        CHECK(!client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        gb_ota_status got;
+        memset(&got, 0, sizeof(got));
+        CHECK(gb_server_ota_get_status(h.server, &got));
+        CHECK(got.has_task && got.job_id == 0xCAFEBABEu);
+        CHECK_STR_EQ(got.new_version, "4.0.0");
+        CHECK_INT_EQ(got.progress, 55);
+        CHECK(got.has_upgrade_status &&
+              got.upgrade_status == GB_OTA_STATUS_FAILED);
+        CHECK(got.has_errno && got.errno_code == GB_OTA_ERR_VERIFY_FAIL);
+        uint8_t txid = 0x81;
+        CHECK(client_session_send(&h, GB_OP_OTA_STATUS_REQ, &txid, 1));
+        CHECK(client_pop_encrypted(&h, buf, sizeof(buf), &len));
+        CHECK(len >= 18);
+        CHECK_INT_EQ(buf[0], GB_OP_OTA_STATUS_RSP);
+        CHECK_INT_EQ(buf[2], GB_OTA_SUCCESS);
+        CHECK_INT_EQ(buf[14], 55);
+        gb_tlv_list tlvs;
+        CHECK(ota_decode_tlvs(buf + 15, len - 15, &tlvs));
+        const gb_tlv_item *st = ota_tlv(&tlvs, 0x01);
+        CHECK(st != NULL && st->value[0] == GB_OTA_STATUS_FAILED);
+        const gb_tlv_item *err = ota_tlv(&tlvs, 0x03);
+        CHECK(err != NULL && read_u16_le(err->value) == GB_OTA_ERR_VERIFY_FAIL);
+        gb_tlv_list_free(&tlvs);
+    }
+
+    harness_free(&h);
+    GbProduct_Delete(product);
+}
+
 int main(void)
 {
     TEST_RUN(test_full_flow);
     TEST_RUN(test_association_errors);
     TEST_RUN(test_ble_netconfig);
+    TEST_RUN(test_ota);
     return test_summary("stack");
 }

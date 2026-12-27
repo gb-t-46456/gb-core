@@ -44,7 +44,7 @@
 | BLE 广播 | `src/stack/ble/gb_ble.c` | 8.1.2.1 表 8-1-7 广播载荷构造/解析：Flags AD + Service Data 16-bit（0xFFF0），Version/DID/Brand/Category/Description/Capability 与可选 ProductInfoQueryID（bit10=1）或 ExtendData（≤4 字节），总长 27–31 字节 |
 | 传输层 | `src/stack/transport/gb_transport.c` | 传输帧编解码、可靠传输（同步、分片、ACK、重传、重组）、不可靠帧透传 |
 | 安全会话 | `src/stack/transport/gb_session.c` | 明文帧编解码、加密帧信封、MsgHeader 混淆、AES-CCM、Nonce/AAD、重放检查；MIC 长度可运行时配置（IP 8 字节 / 非 IP 4 字节） |
-| 设备端编排 | `src/stack/server/` | 对端管理、UDP/BLE 帧分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报、NetConfig 配网（`gb_server_netconfig.c`） |
+| 设备端编排 | `src/stack/server/` | 对端管理、UDP/BLE 帧分发、关联、会话、ACL、心跳、产品信息、本地模型、业务读写/动作/上报、NetConfig 配网（`gb_server_netconfig.c`）、IF-12 OTA（`gb_server_ota.c`） |
 | 设备集成 | `src/stack/device/gb_device.c` | 生成设备入口：将 `gb_server` 属性钩子/动作/事件与生成的 `GbProduct` 产品代码相互转换 |
 | 平台适配 | `src/stack/platform/gb_platform.c` | macOS / Linux / Windows / ESP-IDF / 用户自定义钩子 |
 | UDP 适配 | `src/stack/platform/gb_udp.c` | 可选 socket 收发与本地 IPv4 探测 |
@@ -120,7 +120,22 @@
 - **会话与 ACL**（`gb_server_session.c`）：SessionReq/Rsp/Finish/Close、LTK 查找、会话密钥派生、会话表上限；ACL 查询/删除/删除通知，删除最后一条记录触发恢复出厂设置并清空会话与状态。
 - **产品信息 / 本地模型 / 业务**（`gb_server_business.c`）：明文或加密产品信息（加密需读权限）；本地模型按 `JobID | Offset` 分段返回，分段受对端 `max_rx_buf` 约束；属性读/写、定时写、动作调用/定时调用、属性上报与事件上报；定时写与定时动作按 `时间未同步(14) → Validtime 过期(12) → 不支持定时(13)` 顺序校验。
 - **NetConfig 配网**（`gb_server_netconfig.c`，第 1 部分 8.10）：仅处理非 IP 承载（BLE/SLE）且权限为 `GB_ACL_PERMISSION_ALL` 的会话内 `0x4F` 请求；解析 TLV8（`0x01` SSID、`0x02` Password、`0x03` Country、`0x04` BSSID、`0x05` Channel、`0x0F` VendorData），交 `gb_server_set_netconfig_callback()` 注册的回调执行连接；回复 `0x50` `{RetCode, StatusReport}`，`StatusReport = (RetCode == 0 && config.netconfig_status_report)`；成功后应用可调用 `gb_server_report_netconfig_result(server, status_code)` 向最近活跃的非 IP 加密会话发送 `0x51` `{StatusCode}`。畸形 TLV、无回调、权限不足或承载不符回 RetCode 11（标准表无独立参数错误码），且不调用回调。
+- **IF-12 OTA**（`gb_server_ota.c`，第 1 部分 8.12）：实现**路径 A**（IP 执行单元由控制端下发升级命令，设备自行获取固件），协议细节见下文“OTA（IF-12）”。
 - **心跳与自动上报**：`heartbeat_enabled` 时按 `heartbeat_period` 发送心跳；`auto_report_changes` 时属性变化、事件向具备对应权限的会话推送。
+
+### OTA（IF-12，`gb_server_ota.c`）
+
+第 1 部分 §8.12 的 IF-12 OTA：本仓库实现请求/应答与上报协议（**路径 A**，IP 执行单元），固件下载、校验、分区切换、重启与持久化由应用完成。操作码与返回码定义见 `<gbcore/stack/server/gb_server.h>`（`GB_OP_OTA_*`、`GB_OTA_*`、`GB_OTA_ERR_*`、`GB_OTA_HASH_ALG_*`、`GB_OTA_READY_*`、`GB_OTA_STATUS_*`）。
+
+- **回调**（`gb_server_set_ota_callbacks(server, &ops, user)`）：`get_current_version` 写入当前版本（≤64 字节，用于 `0x64`）；`upgrade_request` 处理 `0x66`，入参 `job_id` 为服务端生成的非零任务号（仅在返回 `GB_OTA_SUCCESS` 且 `decision->upgrade_ready == GB_OTA_READY_NOW` 时生效），返回 `GB_OTA_SUCCESS` 或 `GB_OTA_ERR_*`，应快速返回、不得阻塞协议任务；`query_status` 返回最新/历史任务状态（无任务返回 false → `0x6E` RetCode 19）；`available_result` 在收到匹配 TxID 的 `0x63` 时触发。除 `0x66` 的 `upgrade_request` 外均可选；缺少 `get_current_version` 时 `0x64` 回 37，缺少 `upgrade_request` 时 `0x66` 回 37。
+- **0x62 / 0x63（可用更新上报）**：`gb_server_ota_report_available(server, has_update, new_version, release_note)` 向所有活跃的 READ 会话发送 `0x62 | TxID | HasUpdate [| TLV8 0x01 NewVersion] [| TLV8 0x02 ReleaseNote]`，记录待确认 TxID；无读会话时返回 false 且**不缓存**。`has_update` 时 NewVersion 必须非空且 ≤64 字节，ReleaseNote ≤255 字节。控制端回 `0x63 | TxID | RetCode`，TxID 匹配才调用 `available_result(ret_code)`，不匹配忽略（DEBUG 日志）。
+- **0x64 / 0x65（当前版本查询）**：需 READ 权限（否则 `0x65` RetCode 15 UNAUTHORIZED）；应答 `0x65 | TxID | RetCode [| TLV8 0x01 CurrentVersion]`；回调失败或返回空/超长版本回 37。
+- **0x66 / 0x67（升级命令）**：需 CONTROL 权限（否则 `0x67` RetCode 15）。请求体为 TLV8：`0x01` Size（u32 LE，4 字节）、`0x02` Hash（必须 32 字节）、`0x03` HashAlg（1 字节，`SM3=1` / `SHA256=2`，其他返回 37）、`0x04` CurrentVersion（1–64 字节）、`0x05` NewVersion（1–64 字节）、`0x06` URL（8–255 字节，必须以 `https://` 开头，否则 11）、`0x07` ReleaseNote（≤255 字节）、`0x08` Extend（≤255 字节）。未知 tag 忽略；重复 tag、畸形 TLV8 或长度/类型非法回 11（`MISSING_PARAM`）。解析为 `gb_ota_upgrade_request` 后调用 `upgrade_request` 回调；`RetCode=0` 时 `0x67` 携带 `TLV8 0x01 UpgradeReady`（`0=NO` / `1=NOW` / `2=DELAY`），`READY_NOW` 附带 `0x02 JobID(u32 LE)`，`READY_DELAY` 附带 `0x03 Delay(u32 LE)`，`decision->reason` 非空时附带 `0x04 Reason`。`READY_NOW` 时服务端记录任务状态（`job_id`、`new_version`、`progress=0`）并清空上一次最终结果/待发标志。`0x67` 不携带 DID。
+- **0x6C（进度/结果上报）**：`gb_server_ota_report_progress(server, progress)` 向活跃 READ 会话发送 `0x6C | Progress [| TLV8 0x02 JobID]`；`gb_server_ota_report_result(server, success, errno_code, new_version)` 发送最终 `0x6C`：成功时 `Progress=100`、附带 `UpgradeStatus=0`、`JobID` 与 `NewVersion`（NewVersion 必须非空，否则返回 false 且不上报）；失败时附带 `UpgradeStatus=1`、`Errno(u16 LE)`（以及 `JobID`）。两者都更新服务端任务状态；无读会话时分别缓存最新进度或最终结果（最终结果优先），在下一个 READ 会话建立时补发一次。
+- **0x6D / 0x6E（任务状态查询）**：需 READ 权限（否则 15）。若有 `query_status` 回调则使用其返回值，否则使用服务端内部状态；无任务回 `0x6E` RetCode 19。应答 `0x6E | TxID | RetCode | DID(11) | Progress(1)`，成功时按状态附带 TLV8：`0x01 UpgradeStatus`、`0x02 JobID(u32 LE)`（有任务且非 0）、`0x03 Errno(u16 LE)`（失败且有 errno）、`0x04 NewVersion`（成功且非空）。
+- **0x68 / 0x69、0x6A / 0x6B（路径 B/C）**：路径 A 设备不支持。无 TxID 守卫要求；CONTROL 会话回 `NOT_SUPPORTED(37)`，非 CONTROL 会话回 `UNAUTHORIZED(15)`；`0x69` 响应 `TxID | RetCode | DID(11) | 1 字节(0x01)`，`0x6B` 响应 `TxID | RetCode | DID(11) | Offset(0) | Length(0)`。
+- **状态持久化**：`gb_server_ota_set_status(server, &status)` 在重启后恢复任务/最终结果状态（不发送报文，清空待发标志）；`gb_server_ota_get_status(server, &status)` 读取当前状态。持久化存储由应用负责（如 NVS）。
+- 服务端会话表不保存 OTA 任务状态到磁盘；`gb_server` 只保证在会话与回调交互中维护协议一致的状态机。
 
 ### 业务 TLV 约定
 

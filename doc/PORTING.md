@@ -153,6 +153,23 @@ for (;;) {
 - **socket 应答器（`gbudp`，仅 POSIX / Winsock2）**：`include/gbcore/stack/platform/gb_mdns_service.h` 封装了 UDP 5353 绑定（`SO_REUSEADDR`，系统支持时加 `SO_REUSEPORT` 与系统 mDNS 共存）、224.0.0.251 组播加入、非阻塞查询应答与周期通告。lwIP / ESP-IDF 等环境不要编译 `gb_mdns_service.c`；如 lwIP 开启 `LWIP_MDNS_RESPONDER`，也可以复用 `gb_mdns_advertisement_from_server()`/`gb_mdns_encode_*()` 生成 TXT 与报文内容，由 lwIP 或自建 UDP 组播收发。
 - 设备应用需要维护 mDNS 状态刷新：`gb_server` 不提供 ACL/窗口变化回调，可在主循环比较 `gb_server_snapshot_get()` 的 `window_open`/`acl_count`（或依赖 `--no-window` 等自身状态机）后重新生成通告并调用 `advertise` / `stop`。
 
+### OTA（IF-12，可选）
+
+`src/stack/server/gb_server_ota.c` 实现第 1 部分 §8.12 IF-12 协议层（OpCode `0x62`–`0x6E`、TLV8 编解码、会话路由与 ACL、回调/上报/状态 API），纯 C99，不依赖 `gbudp` 或平台存储。应用只需提供平台能力并调用公开 API（定义见 `include/gbcore/stack/server/gb_server.h`，协议细节见 `doc/DESIGN.md`）：
+
+1. **安装回调**：调用 `gb_server_set_ota_callbacks(server, &ops, user)`；`gb_server_ota_ops` 字段均可选（未安装对应回调时，`0x64`/`0x66` 返回 `37 ERR_NOT_SUPPORTED`，`0x6D` 回退到内置状态）：
+   - `get_current_version(user, out, cap)`：返回运行固件版本字符串（1–64 字节，如 `"0.2.0"`）；
+   - `upgrade_request(user, job_id, request, decision)`：收到 `0x66` 时评估是否接受升级，填写 `decision->upgrade_ready`（`GB_OTA_READY_NO`/`NOW`/`DELAY`，可带 `delay_seconds` 与 `reason`）并返回 `GB_OTA_SUCCESS` 或 `GB_OTA_ERR_*`。**不要在该回调中阻塞下载**：只做参数/空间/时间/在线检查并把任务投递到平台工作任务，返回后由工作任务异步执行；
+   - `query_status(user, status)`：`0x6D` 查询时返回当前/历史任务状态（`has_task`、`job_id`、`new_version`、`progress`、`upgrade_status`、`errno`）；无任务/无历史时返回 false（`0x6E` RetCode 19）；
+   - `available_result(user, ret_code)`：`0x62` 的 `0x63` 响应到达时回调，用于重试/记录。
+2. **主动上报**：在应用主任务（与其它 `gb_server_*` 调用同一任务串行执行）中调用：
+   - `gb_server_ota_report_available(server, has_update, new_version, release_note)` 发送 `0x62`（不排队，无活动 READ 会话返回 false；`has_update=true` 时 `new_version` 必填 ≤64 字节，`release_note` 可选 ≤255 字节）；
+   - `gb_server_ota_report_progress(server, progress)`（0–100）与 `gb_server_ota_report_result(server, success, errno_code, new_version)` 发送 `0x6C`；无 READ 会话时 gb-core 记录 pending（最终结果优先），在下次会话建立时自动补发。最终结果只应上报一次，平台可在发送后尽快调用 `gb_server_ota_set_status()` 同步状态并清除 gb-core 待发标志，避免重复补发；
+   - `gb_server_ota_set_status(server, &status)` 设置/恢复任务状态（例如重启后从持久化存储读回最终结果）；`gb_server_ota_get_status()` 读取当前状态。
+3. **权限**：IF-12 请求只在已建立的安全会话内处理；`0x64`/`0x6D` 需 READ 权限，`0x66`/`0x68`/`0x6A` 需 CONTROL 权限，不足返回 `15 ERR_UNAUTHORIZED`；`0x68`–`0x6B` 是路径 B/C，路径 A 设备对控制会话返回 `37 ERR_NOT_SUPPORTED`。`0x62` / `0x6C` 发送给所有处于活动 READ 权限会话的控制单元。
+4. **持久化与恢复**：平台应把任务（`job_id`、目标版本、进度）与最终结果（成功/失败、`errno_code`、版本）存入 NVS 等非易失存储；重启后调用 `gb_server_ota_set_status()` 恢复，控制单元可随时用 `0x6D/0x6E` 查询，最终结果在 READ 会话建立后补发。
+5. **平台不需要实现的部分**：TLV8 编解码、`0x66` 字段校验（`Size`/`Hash` 32 字节/`HashAlg` 仅 SM3=1 或 SHA256=2/`CurrentVersion`/`NewVersion` ≤64/`Url` 必须 `https://` 且 ≤255/`ReleaseNote`/`Extend` ≤255）、`JobID` 生成与 `0x67` 响应编码、状态机字段与延迟补报均由 gb-core 负责。HTTPS 下载、SHA-256 校验、写 Flash、设置启动分区与 rollback 由平台实现（ESP32 可参考 `gb-device-lightbulb-esp32` 的 `main/ota.c`）。
+
 ## 3. 内存与资源
 
 - 本实现使用标准 C 堆分配（`src/base/portable/gb_alloc.c` 的 `gb_calloc` / `gb_free` 封装 `malloc` / `calloc` / `realloc` / `free`，凭据 JSON 解析使用 `src/base/json/` 的内置 JSON 模块）。移植时需提供足够堆空间，或按需裁剪功能。
@@ -177,6 +194,7 @@ for (;;) {
 - [ ] 把收到的 UDP 报文交给 `gb_server_handle_datagram()`，并在发送回调中正确投递到 `gb_peer`（IPv4/IPv6 与端口字节序）。
 - [ ] 若使用 BLE 配网：核对 `gb_ble_adv_build()` 生成的广播（0xFFF0 Service Data、27/31 字节）、GATT 0xFFF2 写入 → `gb_server_handle_ble_frame()`、0xFFF1 通知 → 发送回调、断连 → `gb_server_ble_disconnected()`，以及 NetConfig 回调与 `StatusReport` 行为；确认非 IP 会话加密帧 MIC 为 4 字节。
 - [ ] 若设备需要无屏局域网发现：在目标网络栈上接入 mDNS（MCU 复用 `gb_mdns_encode_*()` + 自建 UDP 组播收发；桌面可用 `gbudp` 的 `gb_mdns_service`），并验证 `_ISp._udp` / `_ISo._udp` 的发布、切换与 goodbye。
+- [ ] 若设备支持 OTA：注册 `gb_server_set_ota_callbacks()`（至少 `get_current_version` 与 `upgrade_request`，异步投递下载任务并尽快返回）；确认 READ/CONTROL 权限映射，`0x62` 未收到 `0x63` 时按需重试，最终 `0x6C` 只上报一次并在 READ 会话建立后补发；平台持久化任务与结果并在重启后 `gb_server_ota_set_status()` 恢复；核对路径 B/C `0x68`–`0x6B` 返回 `37`、路径 A 设备下载走 HTTPS + 哈希校验 + 平台回滚机制。
 - [ ] 串行化协议栈 API 调用，避免多任务并发访问同一 `gb_server`。
 - [ ] 关闭不需要的 CMake 目标（UDP / 示例 / 测试 / 安装）；确认固件工程包含 `src/base/`、`src/model/`、`src/stack/` 与生成的 `gen/device/c/**`。
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。

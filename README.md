@@ -16,6 +16,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `gb-core-swift` 一致；IP 承载 MIC 8 字节，BLE/SLE/SLB 非 IP 承载 MIC 4 字节）、MsgID 重放检查。
 - **设备端协议栈**：配置关联（PBKDF → PAKE → Attest → Provision）、ACL 查询/删除、会话建立/关闭、产品信息、本地模型分段查询、属性读写/定时写、动作调用/定时调用、属性上报、事件上报、心跳、配置关联窗口与恢复出厂。
 - **BLE 配网（7.1.5 / 8.1.2.1 / 8.10）**：BLE 广播载荷构造/解析（表 8-1-7：Flags + Service Data 0xFFF0，27–31 字节，含 ProductInfoQueryID 或 ExtendData）；GATT STP 帧入口 `gb_server_handle_ble_frame()`（MSS = ATT_MTU − 7）与断连清理 `gb_server_ble_disconnected()`；NetConfigReq/Resp/Result（`0x4F/0x50/0x51`，TLV8 凭据、回调与 `gb_server_report_netconfig_result()`）。
+- **IF-12 OTA（8.12，路径 A）**：`gb_server_ota.c` 提供控制端/设备 OTA 协议：`0x62/0x63` 可用更新上报与确认（TxID 匹配后回调应用）、`0x64/0x65` 当前版本查询、`0x66/0x67` 升级命令（TLV8 参数）与升级决策、`0x6C` 进度/最终结果上报、`0x6D/0x6E` 任务状态查询；路径 B/C 的 `0x68–0x6B` 返回 `NOT_SUPPORTED(37)`。应用通过 `gb_server_set_ota_callbacks()` 注册当前版本、升级决策、状态查询与 0x63 结果回调，并用 `gb_server_ota_report_available()/report_progress()/report_result()` 主动上报；无读权限会话时进度与最终结果缓存到读会话建立后补发（`0x62` 不缓存），任务状态持久化由应用负责（`gb_server_ota_set_status()/get_status()`）。
 - **示例设备**：调光照明、智能插座、温湿度传感器、电动窗帘，均由 JSON 物模型生成代码，示例只实现属性读写、动作与状态模拟。
 
 ## 目录结构
@@ -35,7 +36,7 @@ src/                   源码实现
     qr/                  附录 E.1 配网二维码编解码
     mdns/                8.1.1.5 mDNS 通告描述与 DNS 应答/通告/goodbye 报文编解码（纯 C99，无 socket）
     transport/           传输帧与可靠传输、安全会话帧
-    server/              设备端服务编排（关联、会话、ACL、产品信息、业务、NetConfig 配网）
+    server/              设备端服务编排（关联、会话、ACL、产品信息、业务、NetConfig 配网、IF-12 OTA（gb_server_ota.c））
     device/              gb_device.c：生成设备入口（gb_server + 生成 GbProduct）
     support/             内部运行时模型视图（GbProduct → 紧凑描述符、校验、CBOR）
     platform/            跨平台平台适配、可选 UDP socket 模块与 mDNS 组播应答器（gbudp）
@@ -44,7 +45,7 @@ tools/generate_samples.py  物模型 JSON → gb-device-generator 生成 GbProdu
 gen.sh / gen.bat       重新生成示例代码的入口脚本（macOS/Linux 与 Windows）
 site/                  GitHub Pages 静态站点：index.html（协议栈介绍与使用指南）与 qrcode.html / qrcode.js（浏览器本地生成二维码）
 .github/workflows/     pages.yml：push 到 main 时部署 site/ 到 GitHub Pages
-tests/                 CTest 测试套件（codec / crypto / transport / stack / mdns / ble / device）
+tests/                 CTest 测试套件（codec / crypto / transport / stack（含 IF-12 OTA）/ mdns / ble / device）
 doc/DESIGN.md          架构与协议实现说明
 doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
 ```
@@ -261,6 +262,45 @@ gb_device_destroy(device);
 ```
 
 `gb_device_create()` 自动完成属性读写、动作与事件的绑定：远端读属性走生成的 `onGet`、写属性走生成的 `onSet`、动作调用走生成的 `invoke_*`；生成产品的 `properties-changed` / `event-occurred` 通知再转回 GB 属性更新与事件上报。`gb_server_create()`、`gb_server_set_property_hooks()`、`gb_server_set_action_handler()` 等底层接口仅供 gbdevice 内部与协议测试使用，不是应用集成接口。完整示例见 `samples/`。
+
+### OTA（IF-12，可选）
+
+OTA 不是物模型属性，应用通过 `gb_device_server()` 取得的 `gb_server` 注册 OTA 回调并主动上报（回调在协议栈调用上下文执行，必须快速返回，耗时工作交给应用自己的任务）：
+
+```c
+#include "gbcore/stack/server/gb_server.h"
+
+static uint8_t on_ota_upgrade(void *user, uint32_t job_id,
+                              const gb_ota_upgrade_request *req,
+                              gb_ota_upgrade_decision *decision)
+{
+    /* 校验并排入升级任务队列；立即应答时设置 decision->upgrade_ready = GB_OTA_READY_NOW。 */
+    decision->upgrade_ready = GB_OTA_READY_NOW;
+    return GB_OTA_SUCCESS;
+}
+
+static bool on_ota_version(void *user, char *out, size_t out_cap)
+{
+    return snprintf(out, out_cap, "%s", FW_VERSION) < (int)out_cap;
+}
+
+gb_server_ota_ops ops = {
+    .get_current_version = on_ota_version,
+    .upgrade_request = on_ota_upgrade,
+    /* .query_status / .available_result 可选 */
+};
+gb_server_set_ota_callbacks(server, &ops, user);
+
+/* 发现新版本、升级进度与最终结果（成功 => 100 + NewVersion；失败 => UpgradeStatus=1 + Errno）： */
+gb_server_ota_report_available(server, true, "2.1.0", "release note");
+gb_server_ota_report_progress(server, 42);
+gb_server_ota_report_result(server, true, 0, "2.1.0");
+
+/* 重启后恢复持久化的任务/结果状态（不主动发送）： */
+gb_server_ota_set_status(server, &persisted_status);
+```
+
+`0x66` 的 TLV8 参数（`Size`/`Hash`/`HashAlg`/`CurrentVersion`/`NewVersion`/`URL`/`ReleaseNote`/`Extend`）解析到 `gb_ota_upgrade_request`，`gb_server` 只做格式与权限校验，业务决策由 `upgrade_request` 回调返回 `GB_OTA_SUCCESS` 或 `GB_OTA_ERR_*`。固件下载、校验、切换与持久化均由应用实现。
 
 ## 文档
 

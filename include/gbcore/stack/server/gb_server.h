@@ -51,6 +51,19 @@ extern "C" {
 #define GB_OP_TIMED_ACTION_INVOKE_REQ 0x5Fu
 #define GB_OP_PROPERTY_REPORT 0x60u
 #define GB_OP_EVENT_REPORT 0x61u
+#define GB_OP_OTA_AVAILABLE_REQ 0x62u
+#define GB_OP_OTA_AVAILABLE_RSP 0x63u
+#define GB_OP_OTA_VERSION_REQ 0x64u
+#define GB_OP_OTA_VERSION_RSP 0x65u
+#define GB_OP_OTA_UPGRADE_REQ 0x66u
+#define GB_OP_OTA_UPGRADE_RSP 0x67u
+#define GB_OP_OTA_START_REQ 0x68u
+#define GB_OP_OTA_START_RSP 0x69u
+#define GB_OP_OTA_TRANSFER_REQ 0x6Au
+#define GB_OP_OTA_TRANSFER_RSP 0x6Bu
+#define GB_OP_OTA_PROGRESS_REPORT 0x6Cu
+#define GB_OP_OTA_STATUS_REQ 0x6Du
+#define GB_OP_OTA_STATUS_RSP 0x6Eu
 #define GB_OP_UNSUPPORTED 0xFFu
 
 /* Feedback codes */
@@ -129,6 +142,53 @@ extern "C" {
 /* Network configuration request field limits (Part 1 §8.10.2 TLV). */
 #define GB_NETCONFIG_SSID_MAX 32u
 #define GB_NETCONFIG_PASSWORD_MAX 64u
+
+/* IF-12 OTA return / status codes (Part 1 §8.12.12). */
+#define GB_OTA_SUCCESS 0u
+#define GB_OTA_ERR_MISSING_PARAM 11u
+#define GB_OTA_ERR_VENDOR_NOT_FOUND 12u
+#define GB_OTA_ERR_PRODUCT_NOT_FOUND 13u
+#define GB_OTA_ERR_RESOURCE_NOT_FOUND 14u
+#define GB_OTA_ERR_UNAUTHORIZED 15u
+#define GB_OTA_ERR_SERVICE_UNAVAILABLE 16u
+#define GB_OTA_ERR_INTERNAL 17u
+#define GB_OTA_ERR_REJECTED 18u
+#define GB_OTA_ERR_JOB_NOT_FOUND 19u
+#define GB_OTA_ERR_CONTEXT_MISMATCH 20u
+#define GB_OTA_ERR_OFFSET_ERROR 21u
+#define GB_OTA_ERR_PACKAGE_ERROR 22u
+#define GB_OTA_ERR_VERSION_NOT_FOUND 23u
+#define GB_OTA_ERR_NO_UPDATE 24u
+#define GB_OTA_ERR_IN_PROGRESS 25u
+#define GB_OTA_ERR_DEVICE_OFFLINE 26u
+#define GB_OTA_ERR_BRIDGE_SUBNET_FAIL 27u
+#define GB_OTA_ERR_LOW_BATTERY 28u
+#define GB_OTA_ERR_INSUFFICIENT_STORAGE 29u
+#define GB_OTA_ERR_HASH_MISMATCH 30u
+#define GB_OTA_ERR_DOWNLOAD_FAIL 31u
+#define GB_OTA_ERR_FLASH_WRITE_FAIL 32u
+#define GB_OTA_ERR_VERIFY_FAIL 33u
+#define GB_OTA_ERR_VERSION_INCOMPATIBLE 34u
+#define GB_OTA_ERR_ABORTED 35u
+#define GB_OTA_ERR_TIMEOUT 36u
+#define GB_OTA_ERR_NOT_SUPPORTED 37u
+#define GB_OTA_ERR_BUSY 38u
+
+#define GB_OTA_HASH_ALG_SM3 1u
+#define GB_OTA_HASH_ALG_SHA256 2u
+#define GB_OTA_READY_NO 0u
+#define GB_OTA_READY_NOW 1u
+#define GB_OTA_READY_DELAY 2u
+#define GB_OTA_STATUS_SUCCESS 0u
+#define GB_OTA_STATUS_FAILED 1u
+#define GB_OTA_PROGRESS_MAX 100u
+
+#define GB_OTA_VERSION_MAX 64u
+#define GB_OTA_URL_MAX 255u
+#define GB_OTA_HASH_MAX 32u
+#define GB_OTA_RELEASE_NOTE_MAX 255u
+#define GB_OTA_EXTEND_MAX 255u
+#define GB_OTA_REASON_MAX 255u
 
 #define GB_ACL_PERMISSION_READ 1u
 #define GB_ACL_PERMISSION_CONTROL 2u
@@ -284,6 +344,77 @@ typedef struct gb_netconfig_request {
 typedef uint8_t (*gb_server_netconfig_fn)(void *user, const gb_peer *from,
                                           const gb_netconfig_request *request);
 
+/* IF-12 OTA upgrade command (0x66) decoded fields. All fields are optional in
+ * the TLV8 request; `has_*` indicates presence. Strings are NUL-terminated. */
+typedef struct gb_ota_upgrade_request {
+    bool has_size;
+    uint32_t size;
+    bool has_hash;
+    uint8_t hash[GB_OTA_HASH_MAX];
+    size_t hash_len;
+    bool has_hash_alg;
+    uint8_t hash_alg;
+    bool has_current_version;
+    char current_version[GB_OTA_VERSION_MAX + 1];
+    bool has_new_version;
+    char new_version[GB_OTA_VERSION_MAX + 1];
+    bool has_url;
+    char url[GB_OTA_URL_MAX + 1];
+    bool has_release_note;
+    char release_note[GB_OTA_RELEASE_NOTE_MAX + 1];
+    bool has_extend;
+    uint8_t extend[GB_OTA_EXTEND_MAX];
+    size_t extend_len;
+} gb_ota_upgrade_request;
+
+/* Decision returned by the upgrade_request callback when it returns
+ * GB_OTA_SUCCESS (0). `upgrade_ready` is 0 (no), 1 (now; a JobID is
+ * assigned) or 2 (delay). `reason` is optional (may be empty). */
+typedef struct gb_ota_upgrade_decision {
+    uint8_t upgrade_ready;
+    uint32_t delay_seconds;
+    char reason[GB_OTA_REASON_MAX + 1];
+} gb_ota_upgrade_decision;
+
+/* Current / historical OTA task state reported by 0x6E and maintained by the
+ * server for accepted jobs. */
+typedef struct gb_ota_status {
+    bool has_task;
+    uint32_t job_id;
+    char new_version[GB_OTA_VERSION_MAX + 1];
+    uint8_t progress; /* 0..100 */
+    bool has_upgrade_status;
+    uint8_t upgrade_status; /* 0 success, 1 failed */
+    bool has_errno;
+    uint16_t errno_code;
+} gb_ota_status;
+
+/* OTA platform callbacks (all optional except upgrade_request for 0x66).
+ * - get_current_version: writes the running firmware version (<= 64 bytes)
+ *   into `out`; used by OTA_VERSION_REQ (0x64).
+ * - upgrade_request: evaluates an upgrade command (0x66). `job_id` is the
+ *   server-generated non-zero task id that will be assigned if the callback
+ *   returns GB_OTA_SUCCESS with decision->upgrade_ready == 1. The callback
+ *   should return quickly (queue work to another task) and must not block the
+ *   server loop. Return GB_OTA_SUCCESS or a GB_OTA_ERR_* code.
+ * - query_status: fills the latest/historical task state. Return false when
+ *   no task exists (server replies 0x6E with RetCode 19).
+ * - available_result: invoked when the control unit answers a 0x62 report
+ *   with 0x63 (matching transaction id). */
+typedef bool (*gb_server_ota_version_fn)(void *user, char *out, size_t out_cap);
+typedef uint8_t (*gb_server_ota_upgrade_fn)(void *user, uint32_t job_id,
+                                            const gb_ota_upgrade_request *request,
+                                            gb_ota_upgrade_decision *decision);
+typedef bool (*gb_server_ota_status_fn)(void *user, gb_ota_status *status);
+typedef void (*gb_server_ota_available_result_fn)(void *user, uint8_t ret_code);
+
+typedef struct gb_server_ota_ops {
+    gb_server_ota_version_fn get_current_version;
+    gb_server_ota_upgrade_fn upgrade_request;
+    gb_server_ota_status_fn query_status;
+    gb_server_ota_available_result_fn available_result;
+} gb_server_ota_ops;
+
 typedef struct gb_server gb_server;
 
 /* Low-level runtime construction and model hooks. Device applications do not
@@ -317,6 +448,26 @@ void gb_server_set_property_hooks(gb_server *server,
                                   gb_property_setter_fn setter, void *user);
 void gb_server_set_netconfig_callback(gb_server *server,
                                       gb_server_netconfig_fn fn, void *user);
+void gb_server_set_ota_callbacks(gb_server *server,
+                                 const gb_server_ota_ops *ops, void *user);
+
+/* IF-12 OTA device-initiated reports (path A).
+ * report_available sends 0x62 (transactional request) to all active read
+ * sessions and returns false when no session received it.
+ * report_progress sends 0x6C progress to active read sessions; report_result
+ * sends the final 0x6C (success => progress 100 + NewVersion; failure =>
+ * UpgradeStatus=1 + Errno). Both update the server-side task state; if no
+ * read session is connected the latest progress or final result is sent when
+ * a read session is next established (0x62 is not queued). */
+bool gb_server_ota_report_available(gb_server *server, bool has_update,
+                                    const char *new_version,
+                                    const char *release_note);
+bool gb_server_ota_report_progress(gb_server *server, uint8_t progress);
+bool gb_server_ota_report_result(gb_server *server, bool success,
+                                 uint16_t errno_code, const char *new_version);
+/* Restores persisted task/result state after boot without transmitting. */
+void gb_server_ota_set_status(gb_server *server, const gb_ota_status *status);
+bool gb_server_ota_get_status(const gb_server *server, gb_ota_status *status);
 
 /* Datagram ingress (UDP adapter or test harness). */
 void gb_server_handle_datagram(gb_server *server, const gb_peer *from,

@@ -130,7 +130,8 @@ set(GB_CORE_SOURCES
         src/stack/server/gb_server_association.c
         src/stack/server/gb_server_session.c
         src/stack/server/gb_server_business.c
-        src/stack/server/gb_server_netconfig.c)
+        src/stack/server/gb_server_netconfig.c
+        src/stack/server/gb_server_ota.c)
 
 add_library(gbcore ${GB_CORE_SOURCES})
 add_library(gbcore::gbcore ALIAS gbcore)

@@ -130,6 +130,24 @@ typedef struct gb_action_handler {
     void *user;
 } gb_action_handler;
 
+typedef struct gb_ota_server_state {
+    gb_server_ota_ops ops;
+    void *ops_user;
+    uint8_t next_txid;
+    bool available_pending;
+    uint8_t available_txid;
+    bool has_task;
+    uint32_t job_id;
+    char new_version[GB_OTA_VERSION_MAX + 1];
+    uint8_t progress;
+    bool has_upgrade_status;
+    uint8_t upgrade_status;
+    bool has_errno;
+    uint16_t errno_code;
+    bool progress_pending;
+    bool result_pending;
+} gb_ota_server_state;
+
 struct gb_server {
     gb_server_config config;
     const GbProduct *product;
@@ -149,6 +167,7 @@ struct gb_server {
     void *acl_user;
     gb_server_netconfig_fn netconfig_fn;
     void *netconfig_user;
+    gb_ota_server_state ota;
 
     gb_peer_context peers[GB_SERVER_MAX_PEERS];
     gb_session_state sessions[GB_SERVER_MAX_SESSIONS];
@@ -269,5 +288,26 @@ void gb_server_handle_timed_action_invoke(gb_server *server, const uint8_t *data
 void gb_server_handle_netconfig_req(gb_server *server, const uint8_t *data,
                                     size_t len, const gb_did_context *reply_did,
                                     gb_peer *peer, gb_session_state *session);
+
+void gb_server_handle_ota_available_rsp(gb_server *server, const uint8_t *data,
+                                        size_t len, const gb_did_context *reply_did,
+                                        gb_peer *peer, gb_session_state *session);
+void gb_server_handle_ota_version_req(gb_server *server, const uint8_t *data,
+                                      size_t len, const gb_did_context *reply_did,
+                                      gb_peer *peer, gb_session_state *session);
+void gb_server_handle_ota_upgrade_req(gb_server *server, const uint8_t *data,
+                                      size_t len, const gb_did_context *reply_did,
+                                      gb_peer *peer, gb_session_state *session);
+void gb_server_handle_ota_start_req(gb_server *server, const uint8_t *data,
+                                    size_t len, const gb_did_context *reply_did,
+                                    gb_peer *peer, gb_session_state *session);
+void gb_server_handle_ota_transfer_req(gb_server *server, const uint8_t *data,
+                                       size_t len, const gb_did_context *reply_did,
+                                       gb_peer *peer, gb_session_state *session);
+void gb_server_handle_ota_status_req(gb_server *server, const uint8_t *data,
+                                     size_t len, const gb_did_context *reply_did,
+                                     gb_peer *peer, gb_session_state *session);
+void gb_server_ota_on_session_established(gb_server *server,
+                                          gb_session_state *session);
 
 #endif /* GBCORE_GB_SERVER_INTERNAL_H */

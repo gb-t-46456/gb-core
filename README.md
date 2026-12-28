@@ -55,7 +55,7 @@ doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
 ## 依赖
 
 - C99 编译器与 CMake ≥ 3.16。
-- 重新生成示例代码需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，也可用 `--generator`、`$GB_DEVICE_GENERATOR` 或 PATH 指定；工作区中同级的 `../gb-device-generator/dist/cli.js` 也会自动使用）以及 Python 3；日常构建使用仓库中已提交的生成代码，无需安装这些工具。
+- 重新生成示例代码需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，也可用 `--generator`、`$GB_DEVICE_GENERATOR` 或 PATH 指定；若存在 `../gb-device-generator/dist/cli.js` 也会自动使用）以及 Python 3；日常构建使用仓库中已提交的生成代码，无需安装这些工具。
 - `gbudp` 可选模块在 POSIX 使用 socket，在 Windows 使用 Winsock2；不需要网络栈适配器的 MCU 可以关闭它。
 
 ## 构建与测试
@@ -310,4 +310,4 @@ gb_server_ota_set_status(server, &persisted_status);
 
 ## 规范参考
 
-实现依据 GB/T 46456 第 1 部分（局域网接入要求）与第 4 部分物模型相关约定，设备模型描述与凭据格式以本仓库代码与同工作区 `gb-core-swift` / 规范 Markdown 为准。
+实现依据 GB/T 46456 第 1 部分《局域网接入要求》与第 4 部分物模型相关约定；设备模型描述与凭据格式以本仓库代码及 `gb-core-swift` 的实现为准。

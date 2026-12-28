@@ -17,13 +17,13 @@
 1. **C99，可移植**。公共头文件与核心实现只使用 C99 标准库；平台相关代码集中在 `src/stack/platform/`。不使用 POSIX 专有 API 作为核心依赖，不引入第三方运行时；全部使用本仓库 `src/base/`、`src/model/`、`src/stack/` 源码。设备应用统一经 `gbdevice` + 生成代码接入，不提供手写 C 物模型直连的应用模式。
 2. **平台钩子可替换**。裸机 / RTOS 通过编译宏 `GB_PLATFORM_USER` 提供 `gb_port_random_bytes()` 与 `gb_port_monotonic_ms()`；ESP-IDF 目标已内置 `ESP_PLATFORM` / `ESP32` 分支；desktop 使用 POSIX / Windows 实现。
 3. **可选 UDP 模块**。`GB_BUILD_UDP=OFF` 时必须仍能构建核心库、`gbdevice` 与测试（含 `test_device`，测试不依赖 UDP socket）；新增核心/设备集成功能不得依赖 `gbudp`。
-4. **协议实现对齐共享规范**。参考同工作区 `gb-core-swift` 的协议行为（`Sources/GBStack`、`Sources/GBTransport`、`Sources/GBModel`、`Sources/GBCodec`、`Sources/GBCrypto`、`Sources/GBPairing`）。修改行为需保持两端一致，必要时同步更新 C 测试与文档。
-5. **规格以第 1 部分 Markdown 为准**：`/Users/ouyang/works/gb-iish/gb-docs/gb-iot/智能家居互联互通_第1部分_局域网接入要求_12221500_清稿.md`。第 1 部分与第 2 部分操作码 / mDNS 键不一致时以第 1 部分为准。**不要读取 `gb-iot/doc/` 里的 docx（用户明确要求）；只有用户明确核对原件时才动它**。
+4. **协议实现保持多端一致**。参考 `gb-core-swift` 的协议行为（`Sources/GBStack`、`Sources/GBTransport`、`Sources/GBModel`、`Sources/GBCodec`、`Sources/GBCrypto`、`Sources/GBPairing`）。修改行为需保持两端一致，必要时同步更新 C 测试与文档。
+5. **规范依据**：实现遵循 GB/T 46456 第 1 部分《局域网接入要求》；涉及操作码、字段与 mDNS 键时以该标准及本仓库公开文档中的约定为准。
 6. **物模型 URN 命名空间固定为 `gb-iish`**，不要写回 `gb-spec`。
-6.1 **物模型代码生成**：`samples/*/gen/` 全部由 `./gen.sh`（Windows 用 `gen.bat`）生成并随仓库提交，**不要手写修改生成文件**。脚本包装 `python3 tools/generate_samples.py [--only NAME]`，调用 `gb-device-generator --role device --lang c` 直接以原始 `model.json` 生成 `samples/<name>/gen/device/c/`（生成完整 `GbProduct` 树与处理器，携带类型 URN、格式、访问位、缩放、范围/步长、值列表、单位、动作/事件参数等全部元数据；生成器原生支持 `scaled16/32`、`bitmask8/16`、`uint8_array`、`timed-write`、`argument`/`scene` 与事件参数，不需要清理或映射模型），不再生成独立的 `gb_model.c/.h` 模型表。修改物模型请改 `model.json` 后重新生成；设备行为写在 `product_impl.c`（实现 `impl/product_impl.h` 声明）与 `main.c` 的少量装配代码中。设备入口只调用 `gb_device_create()`（创建并拥有 server，`gb_device_server()` 取 server，`gb_device_destroy()` 一并释放），应用不直接使用 `gb_server_create()`、属性钩子或动作注册（仅供 gbdevice 内部与协议测试）。重新生成需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，可用 `--generator PATH` 或 `$GB_DEVICE_GENERATOR` 指定，工作区中同级的 `../gb-device-generator/dist/cli.js` 也会自动使用）与 Python 3。设备集成 API 见 `include/gbcore/stack/device/gb_device.h`（`gb_device_create()`、属性 getter/setter、动作自动注册、事件与属性变化通知转发）。
+6.1 **物模型代码生成**：`samples/*/gen/` 全部由 `./gen.sh`（Windows 用 `gen.bat`）生成并随仓库提交，**不要手写修改生成文件**。脚本包装 `python3 tools/generate_samples.py [--only NAME]`，调用 `gb-device-generator --role device --lang c` 直接以原始 `model.json` 生成 `samples/<name>/gen/device/c/`（生成完整 `GbProduct` 树与处理器，携带类型 URN、格式、访问位、缩放、范围/步长、值列表、单位、动作/事件参数等全部元数据；生成器原生支持 `scaled16/32`、`bitmask8/16`、`uint8_array`、`timed-write`、`argument`/`scene` 与事件参数，不需要清理或映射模型），不再生成独立的 `gb_model.c/.h` 模型表。修改物模型请改 `model.json` 后重新生成；设备行为写在 `product_impl.c`（实现 `impl/product_impl.h` 声明）与 `main.c` 的少量装配代码中。设备入口只调用 `gb_device_create()`（创建并拥有 server，`gb_device_server()` 取 server，`gb_device_destroy()` 一并释放），应用不直接使用 `gb_server_create()`、属性钩子或动作注册（仅供 gbdevice 内部与协议测试）。重新生成需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，可用 `--generator PATH` 或 `$GB_DEVICE_GENERATOR` 指定，若存在 `../gb-device-generator/dist/cli.js` 也会自动使用）与 Python 3。设备集成 API 见 `include/gbcore/stack/device/gb_device.h`（`gb_device_create()`、属性 getter/setter、动作自动注册、事件与属性变化通知转发）。
 7. **改动实现必须同步文档**：涉及行为或接口时更新 `README.md`、`doc/DESIGN.md`、`doc/PORTING.md` 与本文件。
 8. **`.DS_Store` 与 `build/` 不提交**；shell 命令使用绝对路径或先 `cd` 到本仓库，避免 cwd 漂移写错文件。
-9. **不得破坏工作区其他仓库的未提交改动**（`gb-docs`、`gb-iot-html`、`gb-iot/doc`、`gb-iot/media` 等）。不要提交或推送，除非用户明确要求。
+9. **不得破坏其他仓库的未提交改动**。不要提交或推送，除非用户明确要求。
 
 ## 模块速查
 

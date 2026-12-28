@@ -176,4 +176,4 @@
 - `tests/test_mdns.c`：验证 `_ISp` / `_ISo` TXT 字段与顺序、ExtendData 为空与超长截断、状态推导与 `gb_server_set_acl` / 窗口开关 / 恢复出厂切换、PTR/SRV/TXT/A/ANY 与元查询应答、QU 位与大小写、压缩指针与去重、截断/畸形/容量不足输入、无 IPv4 时省略 A 记录、通告与 goodbye 的 TTL；仅链接 `gbcore`，不依赖 UDP socket。
 - `tests/test_device.c`：通过 `gb_device_create()` 将生成照明产品代码、`gbdevice` 与真实 `gb_server` 组合，验证初始属性同步、getter/setter 钩子、动作处理器与 `gb_device_notify_property()` 经生成产品回写 GB 模型的链路，以及 gb_device 同时拥有并销毁 server。
 
-测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若工作区存在 `gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。
+测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若相邻仓库存在 `gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。

@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-#define GB_SAMPLE_QR_PAGE_URL "https://gb-t-46456.github.io/gb-core/qrcode.html"
+#define GB_SAMPLE_QR_PAGE_URL "https://gb-iish.github.io/gb-core/qrcode.html"
 
 static volatile sig_atomic_t g_stop_requested = 0;
 

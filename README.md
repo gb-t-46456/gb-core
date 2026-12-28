@@ -128,7 +128,7 @@ ctest --test-dir build-sanitize --output-on-failure
 --passcode CODE     11 位 E.1.7 静态口令
 --did HEX           22 位十六进制 DID
 --credentials FILE  设备凭据 JSON（可选，启用 Attestation 签名与证书链）
---qr-url URL        二维码网页地址（默认 https://gb-t-46456.github.io/gb-core/qrcode.html）
+--qr-url URL        二维码网页地址（默认 https://gb-iish.github.io/gb-core/qrcode.html）
 --no-window         启动时关闭配置关联窗口
 --window SECONDS    配置关联窗口时长（默认 600 秒）
 --no-mdns           关闭 mDNS 通告（默认开启，仅 gb_udp 可用时生效）
@@ -147,8 +147,8 @@ ctest --test-dir build-sanitize --output-on-failure
 `site/index.html` 是项目首页，包含 C 版本协议栈的实现概览、分层架构、快速构建与测试命令、开发者集成示例、物模型代码生成流程、移植说明与文档索引；`site/qrcode.html` 与 `site/qrcode.js` 提供配网二维码页面。它们由 `.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时部署到 GitHub Pages（需在仓库 Settings → Pages 中将 Source 设为 GitHub Actions）。访问：
 
 ```
-https://gb-t-46456.github.io/gb-core/
-https://gb-t-46456.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
+https://gb-iish.github.io/gb-core/
+https://gb-iish.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
 ```
 
 即可显示二维码；也接受 `#data=<payload>`（payload 只留在浏览器本地，不随请求发送到服务器）。页面在浏览器本地生成 SVG 二维码，不加载第三方资源；缺少参数或 payload 超过 152 字节时会显示提示。`--qr-url URL` 可覆盖页面地址，便于本地预览或私有部署。

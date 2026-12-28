@@ -517,7 +517,7 @@
         <div class="actions">
           <a class="button primary" href="#quickstart">快速开始</a>
           <a class="button" href="#integration">查看集成方式</a>
-          <a class="button" href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">GitHub 仓库</a>
+          <a class="button" href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">GitHub 仓库</a>
         </div>
       </div>
 
@@ -700,7 +700,7 @@ gb_server_tick(server, gb_platform_monotonic_ms());</code></pre>
             <span>构建、测试并运行照明示例</span>
             <span>macOS / Linux</span>
           </div>
-<pre><code>git clone https://github.com/gb-t-46456/gb-core.git
+<pre><code>git clone https://github.com/gb-iish/gb-core.git
 cd gb-core
 cmake -S . -B build -DGB_BUILD_TESTS=ON -DGB_WARNINGS_AS_ERRORS=ON
 cmake --build build -j
@@ -807,8 +807,8 @@ gb_device_destroy(device);</code></pre>
       </div>
       <p class="code-note">
         应用不需要手写模型表，也不需要注册属性钩子或动作处理器；生成的 <code>GbProduct</code> 树同时提供协议元数据与设备回调，<code>gb_server_create()</code>、<code>gb_server_set_property_hooks()</code>、<code>gb_server_set_action_handler()</code> 等底层接口仅供 gbdevice 内部与协议测试使用。
-        完整 API 说明见 <a href="https://github.com/gb-t-46456/gb-core/blob/main/README.md" rel="noopener noreferrer">README.md</a> 与
-        <a href="https://github.com/gb-t-46456/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">doc/DESIGN.md</a>。
+        完整 API 说明见 <a href="https://github.com/gb-iish/gb-core/blob/main/README.md" rel="noopener noreferrer">README.md</a> 与
+        <a href="https://github.com/gb-iish/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">doc/DESIGN.md</a>。
       </p>
     </section>
 
@@ -898,7 +898,7 @@ gb_device_destroy(device);</code></pre>
         <strong>嵌入式构建选项：</strong>
         <code>GB_BUILD_UDP=OFF</code>、<code>GB_BUILD_SAMPLES=OFF</code>、<code>GB_BUILD_TESTS=OFF</code>、<code>GB_INSTALL=OFF</code>。
         关闭 UDP 时仍会构建 <code>gbcore</code>、<code>gbdevice</code> 与测试套件。
-        详细清单见 <a href="https://github.com/gb-t-46456/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">doc/PORTING.md</a>。
+        详细清单见 <a href="https://github.com/gb-iish/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">doc/PORTING.md</a>。
       </div>
     </section>
 
@@ -948,23 +948,23 @@ gb_device_destroy(device);</code></pre>
         <p>仓库文档与标准规范参考。</p>
       </div>
       <div class="link-grid">
-        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/README.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/README.md" rel="noopener noreferrer">
           <strong>README.md</strong>
           <span>功能总览、构建选项、示例运行参数与集成示例</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">
           <strong>doc/DESIGN.md</strong>
           <span>模块划分、协议分层、状态机、TLV 约定与测试说明</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">
           <strong>doc/PORTING.md</strong>
           <span>平台适配、ESP32 / RTOS / MCU 集成、内存与裁剪建议</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-t-46456/gb-core/blob/main/AGENTS.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/AGENTS.md" rel="noopener noreferrer">
           <strong>AGENTS.md</strong>
           <span>仓库约束、物模型生成流程与协议实现要点（避坑清单）</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">
           <strong>GitHub · gb-core</strong>
           <span>源码、Issues 与 Releases</span>
         </a>
@@ -985,7 +985,7 @@ gb_device_destroy(device);</code></pre>
     <div class="footer-links">
       <a href="#top">回到顶部</a>
       <a href="qrcode.html">配网二维码</a>
-      <a href="https://github.com/gb-t-46456/gb-core" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">GitHub</a>
       <span>由 GitHub Actions 自动部署，页面不加载第三方资源</span>
     </div>
   </div>

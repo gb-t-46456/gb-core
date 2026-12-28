@@ -25,7 +25,7 @@ GbProduct * GbProduct_Gb_smartsocket(const char *serialNumber)
         thiz->onGet = OnPropertyGet;
         thiz->onSet = OnPropertySet;
         thiz->onInvoke = OnActionInvoke;
-        GbProduct_SetTypeUrn(thiz, "urn:gb-t-46456:device:smart-socket:00006c30:gb:smart-socket:1");
+        GbProduct_SetTypeUrn(thiz, "urn:gb-iish:device:smart-socket:00006c30:gb:smart-socket:1");
         GbProduct_SetDescription(thiz, "Smart Socket");
 
         if (GbList_AddTail(&thiz->device.services, S_1_DeviceInfo()) == NULL)

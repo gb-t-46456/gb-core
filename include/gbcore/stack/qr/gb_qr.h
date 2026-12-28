@@ -86,8 +86,7 @@ bool gb_qr_encode_device(const uint8_t did[11], const char *host, uint16_t port,
                          const char *brand_id, const char *description_code,
                          const char *query_id, char *out, size_t out_cap);
 
-/* Parses Appendix E.1 (standalone or HTTPS fragment), `gb://?...` and legacy
- * `gb-t-46456://add?v=1|2...` payloads. */
+/* Parses Appendix E.1 (standalone or HTTPS fragment) and `gb://?...` payloads. */
 bool gb_qr_parse(const char *text, gb_qr *out);
 
 bool gb_qr_connection_hint_encode(const uint8_t vendor_did[8], const char *host,

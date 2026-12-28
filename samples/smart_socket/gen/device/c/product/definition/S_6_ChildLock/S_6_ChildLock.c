@@ -8,12 +8,12 @@ GbService * S_6_ChildLock(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_6_ChildLock, "gb-t-46456", "child-lock", 0x00000002, NULL);
+        thiz = GbService_NewInstance(IID_6_ChildLock, "gb-iish", "child-lock", 0x00000002, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:child-lock:00000002:gb:smart-socket:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:child-lock:00000002:gb:smart-socket:1");
         GbService_SetDescription(thiz, "Child lock");
 
         GbProperty *prop_1 = P_6_1_ChildLockStatus();

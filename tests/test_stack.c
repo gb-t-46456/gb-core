@@ -26,12 +26,12 @@
 /* Test model                                                          */
 /* ------------------------------------------------------------------ */
 
-#define URN_POWER "urn:gb-t-46456:property:power:0000006e:gb:test-device:1"
-#define URN_BRIGHTNESS "urn:gb-t-46456:property:brightness:0000006f:gb:test-device:1"
-#define URN_MODE "urn:gb-t-46456:property:mode:00000070:gb:test-device:1"
-#define URN_NAME "urn:gb-t-46456:property:name:00000071:gb:test-device:1"
-#define URN_CONTROL "urn:gb-t-46456:property:control:00000072:gb:test-device:1"
-#define URN_ERRORS "urn:gb-t-46456:property:errors:00000073:gb:test-device:1"
+#define URN_POWER "urn:gb-iish:property:power:0000006e:gb:test-device:1"
+#define URN_BRIGHTNESS "urn:gb-iish:property:brightness:0000006f:gb:test-device:1"
+#define URN_MODE "urn:gb-iish:property:mode:00000070:gb:test-device:1"
+#define URN_NAME "urn:gb-iish:property:name:00000071:gb:test-device:1"
+#define URN_CONTROL "urn:gb-iish:property:control:00000072:gb:test-device:1"
+#define URN_ERRORS "urn:gb-iish:property:errors:00000073:gb:test-device:1"
 
 static const char k_test_device_description[] =
     "GB test device padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-";
@@ -42,7 +42,7 @@ static GbProperty *make_property(uint16_t iid, const char *slug, uint32_t uuid,
                                  const char *unit, int max_length)
 {
     GbProperty *property = GbProperty_NewInstance(
-        iid, "gb-t-46456", slug, uuid, "test-device", format, access, unit);
+        iid, "gb-iish", slug, uuid, "test-device", format, access, unit);
     if (!property) return NULL;
     GbProperty_SetTypeUrn(property, type_urn);
     GbProperty_SetDescription(property, description);
@@ -132,14 +132,14 @@ static GbProduct *make_test_product(void)
     GbProduct *product = GbProduct_New();
     if (!product) return NULL;
     GbProduct_SetTypeUrn(product,
-        "urn:gb-t-46456:device:test-device:00000000:gb:test-device:1");
+        "urn:gb-iish:device:test-device:00000000:gb:test-device:1");
     GbProduct_SetDescription(product, k_test_device_description);
 
-    GbService *s2 = GbService_NewInstance(2, "gb-t-46456", "dimmer-light",
+    GbService *s2 = GbService_NewInstance(2, "gb-iish", "dimmer-light",
                                           0x6b, "test-device");
     if (!s2) goto fail;
     GbService_SetTypeUrn(s2,
-        "urn:gb-t-46456:service:dimmer-light:0000006b:gb:test-device:1");
+        "urn:gb-iish:service:dimmer-light:0000006b:gb:test-device:1");
     GbService_SetDescription(s2, "Dimmer light");
     if (!add_service(product, s2)) goto fail;
 
@@ -175,19 +175,19 @@ static GbProduct *make_test_product(void)
         "Control", URN_CONTROL, NULL, -1);
     if (!add_property(s2, control)) goto fail;
 
-    GbAction *toggle = GbAction_NewInstance(1, "gb-t-46456", "toggle", 0x68,
+    GbAction *toggle = GbAction_NewInstance(1, "gb-iish", "toggle", 0x68,
                                             "test-device");
     if (!toggle) goto fail;
     GbAction_SetTypeUrn(toggle,
-        "urn:gb-t-46456:action:toggle:00000068:gb:test-device:1");
+        "urn:gb-iish:action:toggle:00000068:gb:test-device:1");
     GbAction_SetDescription(toggle, "Toggle");
     if (!add_action(s2, toggle)) goto fail;
 
     GbAction *set_brightness = GbAction_NewInstance(
-        2, "gb-t-46456", "set-brightness", 0x69, "test-device");
+        2, "gb-iish", "set-brightness", 0x69, "test-device");
     if (!set_brightness) goto fail;
     GbAction_SetTypeUrn(set_brightness,
-        "urn:gb-t-46456:action:set-brightness:00000069:gb:test-device:1");
+        "urn:gb-iish:action:set-brightness:00000069:gb:test-device:1");
     GbAction_SetDescription(set_brightness, "Set brightness");
     if (!add_action(s2, set_brightness)) goto fail;
     if (GB_RET_FAILED(GbAction_InAdd(set_brightness, 2)) ||
@@ -195,19 +195,19 @@ static GbProduct *make_test_product(void)
         goto fail;
 
     GbEvent *changed = GbEvent_NewInstance(
-        1, "gb-t-46456", "brightness-changed", 0x6a, "test-device");
+        1, "gb-iish", "brightness-changed", 0x6a, "test-device");
     if (!changed) goto fail;
     GbEvent_SetTypeUrn(changed,
-        "urn:gb-t-46456:event:brightness-changed:0000006a:gb:test-device:1");
+        "urn:gb-iish:event:brightness-changed:0000006a:gb:test-device:1");
     GbEvent_SetDescription(changed, "Brightness changed");
     if (!add_event(s2, changed)) goto fail;
     if (GB_RET_FAILED(GbEvent_ArgumentAdd(changed, 2))) goto fail;
 
-    GbService *s3 = GbService_NewInstance(3, "gb-t-46456", "fault",
+    GbService *s3 = GbService_NewInstance(3, "gb-iish", "fault",
                                           0x6c, "test-device");
     if (!s3) goto fail;
     GbService_SetTypeUrn(s3,
-        "urn:gb-t-46456:service:fault:0000006c:gb:test-device:1");
+        "urn:gb-iish:service:fault:0000006c:gb:test-device:1");
     GbService_SetDescription(s3, "Fault");
     if (!add_service(product, s3)) goto fail;
 

@@ -10,12 +10,12 @@ GbProperty * P_2_6_ManualMode(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_6_ManualMode, "gb-t-46456", "manual-mode", 0x00003972, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_6_ManualMode, "gb-iish", "manual-mode", 0x00003972, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:manual-mode:00003972:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:manual-mode:00003972:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Pull-to-start");
 
         thiz->valueList = GbValueList_New();

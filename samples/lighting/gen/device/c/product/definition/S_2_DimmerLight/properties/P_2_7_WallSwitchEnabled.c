@@ -10,12 +10,12 @@ GbProperty * P_2_7_WallSwitchEnabled(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_7_WallSwitchEnabled, "gb-t-46456", "wall-switch-enabled", 0x00004A43, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_7_WallSwitchEnabled, "gb-iish", "wall-switch-enabled", 0x00004A43, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:wall-switch-enabled:00004a43:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:wall-switch-enabled:00004a43:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Wall switch toggle mode enable");
 
         thiz->valueList = GbValueList_New();

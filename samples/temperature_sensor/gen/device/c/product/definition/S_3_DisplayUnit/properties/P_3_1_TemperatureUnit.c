@@ -10,12 +10,12 @@ GbProperty * P_3_1_TemperatureUnit(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_3_1_TemperatureUnit, "gb-t-46456", "temperature-unit", 0x0000714A, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_3_1_TemperatureUnit, "gb-iish", "temperature-unit", 0x0000714A, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:temperature-unit:0000714a:gb:temperature-humidity-sensor:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:temperature-unit:0000714a:gb:temperature-humidity-sensor:1");
         GbProperty_SetDescription(thiz, "Temperature display unit");
 
         thiz->valueList = GbValueList_New();

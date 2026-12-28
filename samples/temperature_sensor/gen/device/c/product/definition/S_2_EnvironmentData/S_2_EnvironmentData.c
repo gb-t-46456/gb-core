@@ -9,12 +9,12 @@ GbService * S_2_EnvironmentData(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_2_EnvironmentData, "gb-t-46456", "environment-data", 0x00000006, NULL);
+        thiz = GbService_NewInstance(IID_2_EnvironmentData, "gb-iish", "environment-data", 0x00000006, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:environment-data:00000006:gb:temperature-humidity-sensor:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:environment-data:00000006:gb:temperature-humidity-sensor:1");
         GbService_SetDescription(thiz, "Environmental parameters");
 
         GbProperty *prop_3 = P_2_3_CurrentTemperature();

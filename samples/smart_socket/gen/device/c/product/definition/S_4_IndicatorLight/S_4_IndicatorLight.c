@@ -8,12 +8,12 @@ GbService * S_4_IndicatorLight(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_4_IndicatorLight, "gb-t-46456", "indicator-light", 0x00000009, NULL);
+        thiz = GbService_NewInstance(IID_4_IndicatorLight, "gb-iish", "indicator-light", 0x00000009, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:indicator-light:00000009:gb:smart-socket:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:indicator-light:00000009:gb:smart-socket:1");
         GbService_SetDescription(thiz, "Indicator light");
 
         GbProperty *prop_1 = P_4_1_IndicatorLightOnOff();

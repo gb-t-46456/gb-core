@@ -10,12 +10,12 @@ GbProperty * P_4_2_Battery(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_4_2_Battery, "gb-t-46456", "battery", 0x0000006A, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_4_2_Battery, "gb-iish", "battery", 0x0000006A, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:battery:0000006a:gb:temperature-humidity-sensor:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:battery:0000006a:gb:temperature-humidity-sensor:1");
         GbProperty_SetDescription(thiz, "Battery level");
 
         GbProperty_SetUnit(thiz, "%");

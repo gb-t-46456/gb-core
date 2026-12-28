@@ -10,12 +10,12 @@ GbProperty * P_2_2_Brightness(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_2_Brightness, "gb-t-46456", "brightness", 0x0000006F, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_2_Brightness, "gb-iish", "brightness", 0x0000006F, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:brightness:0000006f:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:brightness:0000006f:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Lighting brightness");
 
         GbProperty_SetUnit(thiz, "%");

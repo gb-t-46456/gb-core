@@ -10,12 +10,12 @@ GbProperty * P_4_1_IndicatorLightOnOff(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_4_1_IndicatorLightOnOff, "gb-t-46456", "indicator-light-on-off", 0x00000071, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_4_1_IndicatorLightOnOff, "gb-iish", "indicator-light-on-off", 0x00000071, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:indicator-light-on-off:00000071:gb:smart-socket:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:indicator-light-on-off:00000071:gb:smart-socket:1");
         GbProperty_SetDescription(thiz, "Indicator light switch");
 
         thiz->valueList = GbValueList_New();

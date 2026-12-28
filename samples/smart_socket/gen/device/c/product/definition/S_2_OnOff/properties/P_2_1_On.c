@@ -10,12 +10,12 @@ GbProperty * P_2_1_On(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_1_On, "gb-t-46456", "on", 0x00000065, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_1_On, "gb-iish", "on", 0x00000065, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:on:00000065:gb:smart-socket:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:on:00000065:gb:smart-socket:1");
         GbProperty_SetDescription(thiz, "On-off");
 
         thiz->valueList = GbValueList_New();

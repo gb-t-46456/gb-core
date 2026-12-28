@@ -10,12 +10,12 @@ GbProperty * P_2_2_MotorControl(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_2_MotorControl, "gb-t-46456", "motor-control", 0x0000396E, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_ARGUMENT, NULL);
+        thiz = GbProperty_NewInstance(IID_2_2_MotorControl, "gb-iish", "motor-control", 0x0000396E, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_ARGUMENT, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:motor-control:0000396e:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:motor-control:0000396e:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Motor control");
 
         thiz->valueList = GbValueList_New();

@@ -35,7 +35,7 @@ static GbProperty *make_property(uint16_t iid, const char *slug, uint32_t uuid,
                                  const char *description, const char *type_urn)
 {
     GbProperty *property = GbProperty_NewInstance(
-        iid, "gb-t-46456", slug, uuid, "mdnstest", format, access, NULL);
+        iid, "gb-iish", slug, uuid, "mdnstest", format, access, NULL);
     if (!property) return NULL;
     GbProperty_SetTypeUrn(property, type_urn);
     GbProperty_SetDescription(property, description);
@@ -47,17 +47,17 @@ static GbProduct *make_test_product(void)
     GbProduct *product = GbProduct_New();
     if (!product) return NULL;
     GbProduct_SetTypeUrn(product,
-        "urn:gb-t-46456:device:misc:00000000:gb:mdnstest:1");
+        "urn:gb-iish:device:misc:00000000:gb:mdnstest:1");
     GbProduct_SetDescription(product, "mDNS test device");
 
-    GbService *service = GbService_NewInstance(2, "gb-t-46456", "dimmer-light",
+    GbService *service = GbService_NewInstance(2, "gb-iish", "dimmer-light",
                                                0x6b, "mdnstest");
     if (!service) {
         GbProduct_Delete(product);
         return NULL;
     }
     GbService_SetTypeUrn(service,
-        "urn:gb-t-46456:service:dimmer-light:0000006b:gb:mdnstest:1");
+        "urn:gb-iish:service:dimmer-light:0000006b:gb:mdnstest:1");
     GbService_SetDescription(service, "Dimmer light");
     if (GbList_AddTail(&product->device.services, service) == NULL) {
         GbService_Delete(service);
@@ -68,7 +68,7 @@ static GbProduct *make_test_product(void)
     GbProperty *power = make_property(
         1, "power", 0x6e, GB_MODEL_FORMAT_BOOL,
         GB_ACCESS_READ | GB_ACCESS_NOTIFY, "Power",
-        "urn:gb-t-46456:property:power:0000006e:gb:mdnstest:1");
+        "urn:gb-iish:property:power:0000006e:gb:mdnstest:1");
     if (!power || GbList_AddTail(&service->properties, power) == NULL) {
         if (power) GbProperty_Delete(power);
         GbProduct_Delete(product);

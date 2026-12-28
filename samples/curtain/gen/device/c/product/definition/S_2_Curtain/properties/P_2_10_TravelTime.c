@@ -10,12 +10,12 @@ GbProperty * P_2_10_TravelTime(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_10_TravelTime, "gb-t-46456", "travel-time", 0x00003975, NULL, GB_MODEL_FORMAT_UINT16, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_10_TravelTime, "gb-iish", "travel-time", 0x00003975, NULL, GB_MODEL_FORMAT_UINT16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:travel-time:00003975:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:travel-time:00003975:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Total run time");
 
         GbProperty_SetUnit(thiz, "s");

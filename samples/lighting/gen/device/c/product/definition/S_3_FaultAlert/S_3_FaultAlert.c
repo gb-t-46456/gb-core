@@ -8,12 +8,12 @@ GbService * S_3_FaultAlert(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_3_FaultAlert, "gb-t-46456", "fault-alert", 0x000007D7, NULL);
+        thiz = GbService_NewInstance(IID_3_FaultAlert, "gb-iish", "fault-alert", 0x000007D7, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:fault-alert:000007d7:gb:dimming-lighting:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:fault-alert:000007d7:gb:dimming-lighting:1");
         GbService_SetDescription(thiz, "Faults and alerts");
 
         GbProperty *prop_1 = P_3_1_ErrList();

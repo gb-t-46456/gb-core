@@ -9,12 +9,12 @@ GbService * S_2_OnOff(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_2_OnOff, "gb-t-46456", "on-off", 0x00000001, NULL);
+        thiz = GbService_NewInstance(IID_2_OnOff, "gb-iish", "on-off", 0x00000001, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:on-off:00000001:gb:smart-socket:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:on-off:00000001:gb:smart-socket:1");
         GbService_SetDescription(thiz, "On-off");
 
         GbProperty *prop_1 = P_2_1_On();

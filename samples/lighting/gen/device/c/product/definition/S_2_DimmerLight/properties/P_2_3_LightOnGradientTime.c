@@ -10,12 +10,12 @@ GbProperty * P_2_3_LightOnGradientTime(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_3_LightOnGradientTime, "gb-t-46456", "light-on-gradient-time", 0x00004A3A, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_3_LightOnGradientTime, "gb-iish", "light-on-gradient-time", 0x00004A3A, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:light-on-gradient-time:00004a3a:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:light-on-gradient-time:00004a3a:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Light-on fade-in duration");
 
         GbProperty_SetScale(thiz, 0.1);

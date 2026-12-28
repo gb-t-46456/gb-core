@@ -139,16 +139,6 @@ static bool ascii_only(const char *text)
     return true;
 }
 
-static bool all_printable_ascii(const char *text, size_t max_len)
-{
-    size_t len = strlen(text);
-    if (len == 0 || len > max_len) return false;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)text[i];
-        if (c < 0x20 || c > 0x7E) return false;
-    }
-    return true;
-}
 
 static bool build_e1_binary(const gb_qr *qr, gb_buf *bin)
 {
@@ -286,22 +276,6 @@ static bool parse_hex_exact(const char *text, uint8_t *out, size_t bytes)
     return true;
 }
 
-static bool parse_hex_range(const char *text, uint8_t *out, size_t out_cap,
-                            size_t min_bytes, size_t max_bytes, size_t *out_len)
-{
-    if (!text) return false;
-    size_t len = strlen(text);
-    if (len == 0 || len % 2 != 0) return false;
-    if (len / 2 < min_bytes || len / 2 > max_bytes || len / 2 > out_cap) return false;
-    for (size_t i = 0; i < len / 2; i++) {
-        int h = hex_nib(text[i * 2]);
-        int l = hex_nib(text[i * 2 + 1]);
-        if (h < 0 || l < 0) return false;
-        out[i] = (uint8_t)((h << 4) | l);
-    }
-    *out_len = len / 2;
-    return true;
-}
 
 static bool parse_port_strict(const char *text, uint16_t *port)
 {
@@ -429,74 +403,20 @@ static bool ascii_case_starts_with(const char *text, const char *prefix)
     return true;
 }
 
-static bool parse_legacy_text(const char *trimmed, gb_qr *out)
+static bool parse_gb_scheme_text(const char *trimmed, gb_qr *out)
 {
     const char *sep = strstr(trimmed, "://");
     if (!sep) return false;
     size_t scheme_len = (size_t)(sep - trimmed);
-    bool is_gb = scheme_len == 2 && ascii_case_starts_with(trimmed, "gb");
-    bool is_legacy = scheme_len == 11 && ascii_case_starts_with(trimmed, "gb-t-46456");
-    if (!is_gb && !is_legacy) return false;
+    if (scheme_len != 2 || !ascii_case_starts_with(trimmed, "gb")) return false;
     const char *rest = sep + 3;
     const char *q = strchr(rest, '?');
-    if (!q) return false;
-    const char *host_action = rest;
-    size_t host_len = (size_t)(q - rest);
-    if (is_gb) {
-        if (host_len != 0) return false;
-    } else {
-        if (host_len != 3 || strncmp(host_action, "add", 3) != 0) return false;
-    }
+    if (!q || q != rest) return false;
     if (strchr(q + 1, '#') != NULL) return false;
     parsed_param params[32];
     int count = 0;
     if (!parse_query_params(q + 1, params, 32, &count)) return false;
-    if (is_gb) return parse_minimal_fields(params, count, out);
-
-    const char *version = find_param(params, count, "v");
-    if (!version) return false;
-    if (strcmp(version, "2") != 0 && strcmp(version, "1") != 0) return false;
-    if (!parse_minimal_fields(params, count, out)) return false;
-    if (strcmp(version, "1") == 0) {
-        const char *cap = find_param(params, count, "cap");
-        const char *cat = find_param(params, count, "cat");
-        const char *catcode = find_param(params, count, "catcode");
-        const char *model = find_param(params, count, "model");
-        const char *piq = find_param(params, count, "piq");
-        if (!cap || !cat || !catcode || !model || !piq) return false;
-        if (strlen(cap) != 4) return false;
-        unsigned capval = 0;
-        for (int i = 0; i < 4; i++) {
-            int n = hex_nib(cap[i]);
-            if (n < 0) return false;
-            capval = (capval << 4) | (unsigned)n;
-        }
-        out->has_capability = true;
-        out->capability = (uint16_t)capval;
-        if (strlen(cat) != 2) return false;
-        for (int i = 0; i < 2; i++)
-            if (!isalnum((unsigned char)cat[i])) return false;
-        out->has_category_id = true;
-        out->category_id[0] = cat[0];
-        out->category_id[1] = cat[1];
-        out->category_id[2] = '\0';
-        if (!parse_hex_exact(catcode, out->category_code, 3)) return false;
-        out->has_category_code = true;
-        if (!parse_hex_range(model, out->model_id, sizeof(out->model_id), 1, 64, &out->model_id_len))
-            return false;
-        out->has_model_id = true;
-        if (!all_printable_ascii(piq, 64)) return false;
-        out->has_query_id = true;
-        snprintf(out->query_id, sizeof(out->query_id), "%s", piq);
-        const char *type = find_param(params, count, "type");
-        if (type) {
-            size_t tl = strlen(type);
-            if (tl == 0 || tl >= sizeof(out->type_urn)) return false;
-            strcpy(out->type_urn, type);
-            out->has_type_urn = true;
-        }
-    }
-    return true;
+    return parse_minimal_fields(params, count, out);
 }
 
 static bool parse_e1_payload(const uint8_t *bytes, size_t len, gb_qr *out)
@@ -661,7 +581,7 @@ bool gb_qr_parse(const char *text, gb_qr *out)
         if (ascii_case_starts_with(trimmed, "https://")) {
             return parse_e1_text(trimmed, out);
         }
-        return parse_legacy_text(trimmed, out);
+        return parse_gb_scheme_text(trimmed, out);
     }
     return parse_e1_text(trimmed, out);
 }

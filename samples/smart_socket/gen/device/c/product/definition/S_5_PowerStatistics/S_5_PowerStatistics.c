@@ -8,12 +8,12 @@ GbService * S_5_PowerStatistics(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_5_PowerStatistics, "gb-t-46456", "power-statistics", 0x00001402, NULL);
+        thiz = GbService_NewInstance(IID_5_PowerStatistics, "gb-iish", "power-statistics", 0x00001402, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:power-statistics:00001402:gb:smart-socket:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:power-statistics:00001402:gb:smart-socket:1");
         GbService_SetDescription(thiz, "Energy statistics");
 
         GbProperty *prop_1 = P_5_1_CurrentPower();

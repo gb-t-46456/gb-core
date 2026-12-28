@@ -10,12 +10,12 @@ GbProperty * P_2_11_Angle(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_11_Angle, "gb-t-46456", "angle", 0x00003976, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_11_Angle, "gb-iish", "angle", 0x00003976, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:angle:00003976:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:angle:00003976:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Dimming angle");
 
         GbProperty_SetUnit(thiz, "deg");

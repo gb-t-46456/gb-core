@@ -22,12 +22,12 @@ GbService * S_2_Curtain(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_2_Curtain, "gb-t-46456", "curtain", 0x00000700, NULL);
+        thiz = GbService_NewInstance(IID_2_Curtain, "gb-iish", "curtain", 0x00000700, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:curtain:00000700:gb:electric-curtain:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:curtain:00000700:gb:electric-curtain:1");
         GbService_SetDescription(thiz, "Curtain");
 
         GbProperty *prop_1 = P_2_1_WorkStatus();

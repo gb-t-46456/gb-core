@@ -7,12 +7,12 @@ GbEvent * E_3_1_OverheatProtection(void)
 
     do
     {
-        thiz = GbEvent_NewInstance(IID_3_1_OverheatProtection, "gb-t-46456", "overheat-protection", 0x0000396E, NULL);
+        thiz = GbEvent_NewInstance(IID_3_1_OverheatProtection, "gb-iish", "overheat-protection", 0x0000396E, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbEvent_SetTypeUrn(thiz, "urn:gb-t-46456:event:overheat-protection:0000396e:gb:electric-curtain:1");
+        GbEvent_SetTypeUrn(thiz, "urn:gb-iish:event:overheat-protection:0000396e:gb:electric-curtain:1");
         GbEvent_SetDescription(thiz, "Overtemperature protection");
 
     } while (false);

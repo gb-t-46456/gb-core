@@ -10,12 +10,12 @@ GbProperty * P_2_1_LightOnOff(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_1_LightOnOff, "gb-t-46456", "light-on-off", 0x0000006E, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_1_LightOnOff, "gb-iish", "light-on-off", 0x0000006E, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:light-on-off:0000006e:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:light-on-off:0000006e:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Lighting switch");
 
         thiz->valueList = GbValueList_New();

@@ -10,12 +10,12 @@ GbProperty * P_6_1_ChildLockStatus(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_6_1_ChildLockStatus, "gb-t-46456", "child-lock-status", 0x00000067, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_6_1_ChildLockStatus, "gb-iish", "child-lock-status", 0x00000067, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:child-lock-status:00000067:gb:smart-socket:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:child-lock-status:00000067:gb:smart-socket:1");
         GbProperty_SetDescription(thiz, "Child lock");
 
         thiz->valueList = GbValueList_New();

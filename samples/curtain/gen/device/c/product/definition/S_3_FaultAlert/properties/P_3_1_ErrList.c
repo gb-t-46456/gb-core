@@ -10,12 +10,12 @@ GbProperty * P_3_1_ErrList(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_3_1_ErrList, "gb-t-46456", "err-list", 0x00003978, NULL, GB_MODEL_FORMAT_BITMASK16, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_3_1_ErrList, "gb-iish", "err-list", 0x00003978, NULL, GB_MODEL_FORMAT_BITMASK16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:err-list:00003978:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:err-list:00003978:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Fault list");
 
         thiz->valueList = GbValueList_New();

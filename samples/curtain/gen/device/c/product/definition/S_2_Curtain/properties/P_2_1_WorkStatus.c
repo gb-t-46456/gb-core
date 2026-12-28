@@ -10,12 +10,12 @@ GbProperty * P_2_1_WorkStatus(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_1_WorkStatus, "gb-t-46456", "work-status", 0x0000396D, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_1_WorkStatus, "gb-iish", "work-status", 0x0000396D, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:work-status:0000396d:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:work-status:0000396d:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Work status");
 
         thiz->valueList = GbValueList_New();

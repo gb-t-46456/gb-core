@@ -10,12 +10,12 @@ GbProperty * P_2_7_CurrentPosition(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_7_CurrentPosition, "gb-t-46456", "current-position", 0x00003973, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_7_CurrentPosition, "gb-iish", "current-position", 0x00003973, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:current-position:00003973:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:current-position:00003973:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Current position<br>(Note: 0 means fully closed,<br>100 means fully open)");
 
         GbProperty_SetUnit(thiz, "%");

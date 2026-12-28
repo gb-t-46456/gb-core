@@ -10,12 +10,12 @@ GbProperty * P_2_5_MotorReverse(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_5_MotorReverse, "gb-t-46456", "motor-reverse", 0x00003971, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_5_MotorReverse, "gb-iish", "motor-reverse", 0x00003971, NULL, GB_MODEL_FORMAT_BOOL, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:motor-reverse:00003971:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:motor-reverse:00003971:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Motor reverse");
 
         thiz->valueList = GbValueList_New();

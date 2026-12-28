@@ -10,12 +10,12 @@ GbProperty * P_2_9_JogDirection(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_9_JogDirection, "gb-t-46456", "jog-direction", 0x00003977, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_ARGUMENT, NULL);
+        thiz = GbProperty_NewInstance(IID_2_9_JogDirection, "gb-iish", "jog-direction", 0x00003977, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_ARGUMENT, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:jog-direction:00003977:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:jog-direction:00003977:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Jog direction");
 
         thiz->valueList = GbValueList_New();

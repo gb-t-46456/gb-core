@@ -353,6 +353,10 @@ static void test_qr(void)
     eq[1] = (eq[1] == 'A') ? 'B' : 'A';
     CHECK(!gb_qr_parse(tampered, &parsed));
 
+    /* Legacy `gb-t-46456://` scheme compatibility has been removed. */
+    CHECK(!gb_qr_parse("gb-t-46456://add?v=1&did=0102030405060708090a0b&host=192.168.1.10&port=46456&psrc=00&ps=13579246800", &parsed));
+    CHECK(!gb_qr_parse("gb-t-46456://add?v=2&did=0102030405060708090a0b&host=192.168.1.10&port=46456&psrc=00&ps=13579246800", &parsed));
+
     const uint8_t vendor[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
     char hint[128];
     CHECK(gb_qr_connection_hint_encode(vendor, "192.168.1.10", 46456,
@@ -376,10 +380,10 @@ static void test_qr(void)
 }
 
 #define CODEC_DEVICE_URN \
-    "urn:gb-t-46456:device:dimming-lighting:00000000:gb:dimming-lighting:1"
-#define CODEC_POWER_URN "urn:gb-t-46456:property:power:0001:gb:power:1"
-#define CODEC_BRIGHTNESS_URN "urn:gb-t-46456:property:brightness:0002:gb:brightness:1"
-#define CODEC_NAME_URN "urn:gb-t-46456:property:name:0003:gb:name:1"
+    "urn:gb-iish:device:dimming-lighting:00000000:gb:dimming-lighting:1"
+#define CODEC_POWER_URN "urn:gb-iish:property:power:0001:gb:power:1"
+#define CODEC_BRIGHTNESS_URN "urn:gb-iish:property:brightness:0002:gb:brightness:1"
+#define CODEC_NAME_URN "urn:gb-iish:property:name:0003:gb:name:1"
 
 static GbProperty *make_codec_property(uint16_t iid, const char *slug,
                                        uint32_t uuid, GbFormat format,
@@ -387,7 +391,7 @@ static GbProperty *make_codec_property(uint16_t iid, const char *slug,
                                        const char *type_urn, int max_length)
 {
     GbProperty *property = GbProperty_NewInstance(
-        iid, "gb-t-46456", slug, uuid, "gb", format, access, NULL);
+        iid, "gb-iish", slug, uuid, "gb", format, access, NULL);
     if (!property) return NULL;
     GbProperty_SetTypeUrn(property, type_urn);
     GbProperty_SetDescription(property, description);
@@ -412,10 +416,10 @@ static GbProduct *make_codec_product(void)
     GbProduct_SetTypeUrn(product, CODEC_DEVICE_URN);
     GbProduct_SetDescription(product, "调光灯");
 
-    GbService *service = GbService_NewInstance(1, "gb-t-46456", "light",
+    GbService *service = GbService_NewInstance(1, "gb-iish", "light",
                                                0x0001, "gb");
     if (!service) goto fail;
-    GbService_SetTypeUrn(service, "urn:gb-t-46456:service:light:0001:gb:light:1");
+    GbService_SetTypeUrn(service, "urn:gb-iish:service:light:0001:gb:light:1");
     GbService_SetDescription(service, "灯");
     if (GbList_AddTail(&product->device.services, service) == NULL) {
         GbService_Delete(service);
@@ -479,7 +483,7 @@ static void test_model_helpers(void)
     CHECK_INT_EQ(category_code[1], '0');
     CHECK_INT_EQ(category_code[2], '0');
     CHECK(model_id[0] == 0x00 && model_id[1] == 'G' && model_id[2] == 'B');
-    CHECK(!gb_device_type_parse("urn:gb-t-46456:property:x:0001", &info));
+    CHECK(!gb_device_type_parse("urn:gb-iish:property:x:0001", &info));
     CHECK(!gb_device_type_parse("not-a-urn", &info));
 
     char name[64];
@@ -494,10 +498,10 @@ static void test_model_helpers(void)
     CHECK_STR_EQ(name, "DimmingLighting");
     gb_naming_safe_name("hello-world 1", name, sizeof(name));
     CHECK_STR_EQ(name, "hello-world-1");
-    CHECK(gb_urn_suffix_equal("urn:gb-t-46456:property:power:0001:gb:power:1",
-                              "urn:gb-t-46456:property:power:0001"));
-    CHECK(!gb_urn_suffix_equal("urn:gb-t-46456:property:power:0001",
-                               "urn:gb-t-46456:property:switch:0001"));
+    CHECK(gb_urn_suffix_equal("urn:gb-iish:property:power:0001:gb:power:1",
+                              "urn:gb-iish:property:power:0001"));
+    CHECK(!gb_urn_suffix_equal("urn:gb-iish:property:power:0001",
+                               "urn:gb-iish:property:switch:0001"));
 
     gb_runtime_model model;
     bool model_ok = gb_runtime_model_build(product, &model);

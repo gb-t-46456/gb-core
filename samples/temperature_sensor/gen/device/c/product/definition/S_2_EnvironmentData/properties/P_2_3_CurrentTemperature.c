@@ -10,12 +10,12 @@ GbProperty * P_2_3_CurrentTemperature(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_3_CurrentTemperature, "gb-t-46456", "current-temperature", 0x00000068, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_3_CurrentTemperature, "gb-iish", "current-temperature", 0x00000068, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:current-temperature:00000068:gb:temperature-humidity-sensor:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:current-temperature:00000068:gb:temperature-humidity-sensor:1");
         GbProperty_SetDescription(thiz, "Current temperature");
 
         GbProperty_SetScale(thiz, 1.0);

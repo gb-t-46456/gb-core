@@ -10,12 +10,12 @@ GbProperty * P_1_1_FirmVersion(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_1_1_FirmVersion, "gb-t-46456", "firm-version", 0x00000005, NULL, GB_MODEL_FORMAT_STRING, GB_ACCESS_READ, NULL);
+        thiz = GbProperty_NewInstance(IID_1_1_FirmVersion, "gb-iish", "firm-version", 0x00000005, NULL, GB_MODEL_FORMAT_STRING, GB_ACCESS_READ, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:firm-version:00000005:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:firm-version:00000005:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Firmware version");
 
     } while (false);

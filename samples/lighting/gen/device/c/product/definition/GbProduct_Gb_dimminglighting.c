@@ -22,7 +22,7 @@ GbProduct * GbProduct_Gb_dimminglighting(const char *serialNumber)
         thiz->onGet = OnPropertyGet;
         thiz->onSet = OnPropertySet;
         thiz->onInvoke = OnActionInvoke;
-        GbProduct_SetTypeUrn(thiz, "urn:gb-t-46456:device:dimming-lighting:00000000:gb:dimming-lighting:1");
+        GbProduct_SetTypeUrn(thiz, "urn:gb-iish:device:dimming-lighting:00000000:gb:dimming-lighting:1");
         GbProduct_SetDescription(thiz, "Dimmable Lighting");
 
         if (GbList_AddTail(&thiz->device.services, S_1_DeviceInfo()) == NULL)

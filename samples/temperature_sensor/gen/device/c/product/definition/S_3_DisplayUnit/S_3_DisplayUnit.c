@@ -8,12 +8,12 @@ GbService * S_3_DisplayUnit(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_3_DisplayUnit, "gb-t-46456", "display-unit", 0x00001000, NULL);
+        thiz = GbService_NewInstance(IID_3_DisplayUnit, "gb-iish", "display-unit", 0x00001000, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:display-unit:00001000:gb:temperature-humidity-sensor:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:display-unit:00001000:gb:temperature-humidity-sensor:1");
         GbService_SetDescription(thiz, "Product display unit");
 
         GbProperty *prop_1 = P_3_1_TemperatureUnit();

@@ -39,7 +39,7 @@
 | 编解码 | `src/stack/codec/gb_codec.c` | 字节序读写、变长长度、TLV / 嵌套 TLV / TLV8、属性值线上编解码、CBOR 值编码/解码、字节与 base64url 辅助、E.1.7 口令 |
 | 密码学 | `src/stack/crypto/` | SHA-256 / HMAC / HKDF / PBKDF2、AES-128-CCM、P-256 点运算 / ECDH / ECDSA、SPAKE2+、设备凭据与证书链 |
 | 运行时模型视图 | `src/stack/support/gb_runtime.c` | 将 `GbProduct` 树扁平化为紧凑描述符，负责属性默认值、访问与约束校验、严格线上解码、CBOR 本地模型编码 |
-| 配网二维码 | `src/stack/qr/gb_qr.c` | 附录 E.1 载荷、`m` 厂商扩展、CRC16/IH、旧格式兼容解析 |
+| 配网二维码 | `src/stack/qr/gb_qr.c` | 附录 E.1 载荷、`m` 厂商扩展、CRC16/IH、`gb://` 精简格式兼容解析 |
 | mDNS 通告 | `src/stack/mdns/gb_mdns.c` | 8.1.1.5 通告描述（`_ISp` / `_ISo` TXT、状态推导）与 DNS 查询应答、非请求通告、goodbye 报文编码 |
 | BLE 广播 | `src/stack/ble/gb_ble.c` | 8.1.2.1 表 8-1-7 广播载荷构造/解析：Flags AD + Service Data 16-bit（0xFFF0），Version/DID/Brand/Category/Description/Capability 与可选 ProductInfoQueryID（bit10=1）或 ExtendData（≤4 字节），总长 27–31 字节 |
 | 传输层 | `src/stack/transport/gb_transport.c` | 传输帧编解码、可靠传输（同步、分片、ACK、重传、重组）、不可靠帧透传 |
@@ -60,7 +60,7 @@
 - 运行时存储 `gb_runtime_store` 保存每个属性的当前 `gb_value`；`gb_runtime_store_init()` 生成默认值，`gb_runtime_set_property_value()` 做严格校验。
 - `gb_runtime_decode_wire_strict()` 校验线上长度、字符串 UTF-8 与最大长度、数值/位图/枚举约束，返回业务反馈码（2 格式错误、10 越界）。
 - 本地模型响应由 `gb_runtime_encode_cbor()` 生成：数字字符串 key 编为 CBOR 无符号整数，排序时数字 key（升序）在文本 key（`strcmp`）之前。
-- 设备类型 URN 形如 `urn:gb-t-46456:device:<slug>:<codeHex>:...`，`gb_server_config_init_from_product()` 从 `GbProduct` 的类型 URN 推导 category / modelID 并填充配置。
+- 设备类型 URN 形如 `urn:gb-iish:device:<slug>:<codeHex>:...`，`gb_server_config_init_from_product()` 从 `GbProduct` 的类型 URN 推导 category / modelID 并填充配置。
 
 ### JSON 物模型、gb-device-generator 与设备集成
 
@@ -145,7 +145,7 @@
 
 ### 配网二维码
 
-`gb_qr_encode` / `gb_server_encode_qr` 输出附录 E.1 `gb=<base64url(表 E.1)>&m=v1.<厂商扩展>`。表 E.1 含 3 字节头（Version/Capability/RFU）、3 字节 VendorID（取自 DID 前 3 字节）、BrandID、ProductInfoQueryID、DescriptionCode、11 位 E.1.7 静态口令、可选 ManufacturerData 与 2 字节小端 CRC16/IH。`gb_qr_parse` 兼容独立载荷、HTTPS fragment、`gb://?...` 与旧版 `gb-t-46456://add?v=1|2`。
+`gb_qr_encode` / `gb_server_encode_qr` 输出附录 E.1 `gb=<base64url(表 E.1)>&m=v1.<厂商扩展>`。表 E.1 含 3 字节头（Version/Capability/RFU）、3 字节 VendorID（取自 DID 前 3 字节）、BrandID、ProductInfoQueryID、DescriptionCode、11 位 E.1.7 静态口令、可选 ManufacturerData 与 2 字节小端 CRC16/IH。`gb_qr_parse` 兼容独立载荷、HTTPS fragment 与 `gb://?...` 精简格式。
 
 ### mDNS 通告
 

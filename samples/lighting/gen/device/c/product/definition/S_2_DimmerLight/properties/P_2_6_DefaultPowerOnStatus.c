@@ -10,12 +10,12 @@ GbProperty * P_2_6_DefaultPowerOnStatus(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_6_DefaultPowerOnStatus, "gb-t-46456", "default-power-on-status", 0x00004A42, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_6_DefaultPowerOnStatus, "gb-iish", "default-power-on-status", 0x00004A42, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:default-power-on-status:00004a42:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:default-power-on-status:00004a42:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Default power-on state");
 
         thiz->valueList = GbValueList_New();

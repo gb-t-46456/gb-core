@@ -22,7 +22,7 @@ GbProduct * GbProduct_Gb_electriccurtain(const char *serialNumber)
         thiz->onGet = OnPropertyGet;
         thiz->onSet = OnPropertySet;
         thiz->onInvoke = OnActionInvoke;
-        GbProduct_SetTypeUrn(thiz, "urn:gb-t-46456:device:electric-curtain:00003830:gb:electric-curtain:1");
+        GbProduct_SetTypeUrn(thiz, "urn:gb-iish:device:electric-curtain:00003830:gb:electric-curtain:1");
         GbProduct_SetDescription(thiz, "Electric Curtain");
 
         if (GbList_AddTail(&thiz->device.services, S_1_DeviceInfo()) == NULL)

@@ -10,12 +10,12 @@ GbProperty * P_5_1_CurrentPower(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_5_1_CurrentPower, "gb-t-46456", "current-power", 0x00008EF9, NULL, GB_MODEL_FORMAT_UINT16, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_5_1_CurrentPower, "gb-iish", "current-power", 0x00008EF9, NULL, GB_MODEL_FORMAT_UINT16, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:current-power:00008ef9:gb:smart-socket:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:current-power:00008ef9:gb:smart-socket:1");
         GbProperty_SetDescription(thiz, "Current power");
 
         GbProperty_SetUnit(thiz, "W");

@@ -9,12 +9,12 @@ GbService * S_3_SmartSocket(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_3_SmartSocket, "gb-t-46456", "smart-socket", 0x00001401, NULL);
+        thiz = GbService_NewInstance(IID_3_SmartSocket, "gb-iish", "smart-socket", 0x00001401, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:smart-socket:00001401:gb:smart-socket:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:smart-socket:00001401:gb:smart-socket:1");
         GbService_SetDescription(thiz, "Smart socket");
 
         GbProperty *prop_1 = P_3_1_DefaultPowerOnStatus();

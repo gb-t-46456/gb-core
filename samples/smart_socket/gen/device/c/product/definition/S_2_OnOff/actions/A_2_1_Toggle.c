@@ -7,12 +7,12 @@ GbAction * A_2_1_Toggle(void)
 
     do
     {
-        thiz = GbAction_NewInstance(IID_2_1_Toggle, "gb-t-46456", "toggle", 0x00000068, NULL);
+        thiz = GbAction_NewInstance(IID_2_1_Toggle, "gb-iish", "toggle", 0x00000068, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbAction_SetTypeUrn(thiz, "urn:gb-t-46456:action:toggle:00000068:gb:smart-socket:1");
+        GbAction_SetTypeUrn(thiz, "urn:gb-iish:action:toggle:00000068:gb:smart-socket:1");
         GbAction_SetDescription(thiz, "On-off state toggle");
 
     } while (false);

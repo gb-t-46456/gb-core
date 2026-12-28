@@ -108,7 +108,7 @@ typedef struct gb_runtime_store {
 bool gb_runtime_model_build(const GbProduct *product, gb_runtime_model *out);
 void gb_runtime_model_free(gb_runtime_model *model);
 
-/* Device type URN helpers: urn:gb-t-46456:device:<slug>:<codeHex>:... */
+/* Device type URN helpers: urn:gb-iish:device:<slug>:<codeHex>:... */
 typedef struct gb_device_type_info {
     char slug[96];
     char code_hex[32];

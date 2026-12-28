@@ -8,12 +8,12 @@ GbService * S_1_DeviceInfo(void)
 
     do
     {
-        thiz = GbService_NewInstance(IID_1_DeviceInfo, "gb-t-46456", "device-info", 0x00000000, NULL);
+        thiz = GbService_NewInstance(IID_1_DeviceInfo, "gb-iish", "device-info", 0x00000000, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbService_SetTypeUrn(thiz, "urn:gb-t-46456:service:device-info:00000000:gb:electric-curtain:1");
+        GbService_SetTypeUrn(thiz, "urn:gb-iish:service:device-info:00000000:gb:electric-curtain:1");
         GbService_SetDescription(thiz, "Product information");
 
         GbProperty *prop_1 = P_1_1_FirmVersion();

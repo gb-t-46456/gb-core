@@ -10,12 +10,12 @@ GbProperty * P_3_2_AlarmType(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_3_2_AlarmType, "gb-t-46456", "alarm-type", 0x00008EFA, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
+        thiz = GbProperty_NewInstance(IID_3_2_AlarmType, "gb-iish", "alarm-type", 0x00008EFA, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:alarm-type:00008efa:gb:smart-socket:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:alarm-type:00008efa:gb:smart-socket:1");
         GbProperty_SetDescription(thiz, "Alarm type");
 
         thiz->valueList = GbValueList_New();

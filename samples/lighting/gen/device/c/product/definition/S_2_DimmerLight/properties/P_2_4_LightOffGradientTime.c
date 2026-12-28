@@ -10,12 +10,12 @@ GbProperty * P_2_4_LightOffGradientTime(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_4_LightOffGradientTime, "gb-t-46456", "light-off-gradient-time", 0x00004A3B, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_4_LightOffGradientTime, "gb-iish", "light-off-gradient-time", 0x00004A3B, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:light-off-gradient-time:00004a3b:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:light-off-gradient-time:00004a3b:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Light fade-out duration");
 
         GbProperty_SetScale(thiz, 0.1);

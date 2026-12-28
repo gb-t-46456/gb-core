@@ -10,12 +10,12 @@ GbProperty * P_2_5_TransTime(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_5_TransTime, "gb-t-46456", "trans-time", 0x00000070, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_5_TransTime, "gb-iish", "trans-time", 0x00000070, NULL, GB_MODEL_FORMAT_SCALED16, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:trans-time:00000070:gb:dimming-lighting:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:trans-time:00000070:gb:dimming-lighting:1");
         GbProperty_SetDescription(thiz, "Fade duration");
 
         GbProperty_SetScale(thiz, 0.1);

@@ -8,7 +8,7 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 
 - **编解码**：字节序、变长长度、业务 TLV / 嵌套 TLV / TLV8、属性值线上格式、CBOR（本地模型）。
 - **密码学**：SHA-256、HMAC、HKDF、PBKDF2、AES-128-CCM、P-256（ECDH / ECDSA）、SPAKE2+、设备凭据与证书链。
-- **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容旧版 `gb://` 与 `gb-t-46456://add`。
+- **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容解析旧版 `gb://?...`。
 - **mDNS 通告（8.1.1.5）**：`gbcore` 内置纯 C99 的 DNS-SD 报文编解码（`_ISp._udp` 未关联 / `_ISo._udp` 已关联，TXT 字段与设备状态规则与 `gb-core-swift` 一致）；可选 `gbudp` 应答器在 UDP 5353 应答 PTR/SRV/TXT/A 查询，启动通告、周期重发与 goodbye 撤销。
 - **物模型与代码生成**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 生成完整的 `GbProduct` 产品模型代码（`samples/<name>/gen/device/c/`）；`GbProduct` 树同时保存全部协议元数据，运行时校验与 CBOR 本地模型查询直接由它派生。
 - **单一设备集成路径**：`gbdevice`（公开头文件 `gbcore/stack/device/gb_device.h`）通过 `gb_device_create()` 创建协议栈并绑定生成的产品代码；开发者只需在 `product_impl.c` 中实现 `impl/product_impl.h` 声明的读属性、写属性与执行方法。

@@ -10,12 +10,12 @@ GbProperty * P_2_4_CurtainSpeedValue(void)
 
     do
     {
-        thiz = GbProperty_NewInstance(IID_2_4_CurtainSpeedValue, "gb-t-46456", "curtain-speed-value", 0x00003970, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
+        thiz = GbProperty_NewInstance(IID_2_4_CurtainSpeedValue, "gb-iish", "curtain-speed-value", 0x00003970, NULL, GB_MODEL_FORMAT_UINT8, GB_ACCESS_RWN, NULL);
         if (thiz == NULL)
         {
             break;
         }
-        GbProperty_SetTypeUrn(thiz, "urn:gb-t-46456:property:curtain-speed-value:00003970:gb:electric-curtain:1");
+        GbProperty_SetTypeUrn(thiz, "urn:gb-iish:property:curtain-speed-value:00003970:gb:electric-curtain:1");
         GbProperty_SetDescription(thiz, "Stepless speed control");
 
         GbProperty_SetUnit(thiz, "%");

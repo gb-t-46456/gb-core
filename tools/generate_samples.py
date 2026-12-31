@@ -36,7 +36,7 @@ def find_generator(explicit):
     found = shutil.which("gb-device-generator")
     if found:
         return [found]
-    sibling = ROOT.parent / "gb-device-generator" / "dist" / "cli.js"
+    sibling = ROOT.parent / "iish-generator" / "dist" / "cli.js"
     if sibling.is_file():
         node = shutil.which("node")
         if node:

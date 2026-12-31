@@ -1,6 +1,6 @@
-# gb-core 设计说明
+# iish-core 设计说明
 
-`gb-core` 是 GB/T 46456 第 1 部分（局域网接入要求）设备端协议栈的 C99 实现。它把基础工具、物模型对象框架、协议编解码、密码学、传输、安全会话与设备端服务编排放在一个不依赖操作系统（OS 仅通过平台适配层访问）的静态/共享库中，供桌面示例、嵌入式固件与测试工程复用。
+`iish-core` 是 GB/T 46456 第 1 部分（局域网接入要求）设备端协议栈的 C99 实现。它把基础工具、物模型对象框架、协议编解码、密码学、传输、安全会话与设备端服务编排放在一个不依赖操作系统（OS 仅通过平台适配层访问）的静态/共享库中，供桌面示例、嵌入式固件与测试工程复用。
 
 仓库内所有源码均为本仓库自有代码（命名统一以 `gb_` / `Gb` 开头），不依赖外部子模块或第三方运行时。
 
@@ -149,7 +149,7 @@
 
 ### mDNS 通告
 
-第 1 部分 8.1.1.5 的发现/通告由纯 C99 报文层 `gb_mdns` 与可选 socket 应答器 `gb_mdns_service` 组成，状态与字段对齐 `gb-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 与 `GBMDNSAdvertisement`：
+第 1 部分 8.1.1.5 的发现/通告由纯 C99 报文层 `gb_mdns` 与可选 socket 应答器 `gb_mdns_service` 组成，状态与字段对齐 `iish-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 与 `GBMDNSAdvertisement`：
 
 - **状态推导**：`gb_mdns_advertisement_from_server()` 读取 `gb_server` 快照：`acl_count > 0` → `GB_MDNS_KIND_ASSOCIATED`（`_ISo._udp`）；否则 `window_open` → `GB_MDNS_KIND_UNASSOCIATED`（`_ISp._udp`）；否则返回 false（`GB_MDNS_KIND_NONE`）。`gb_server` 不新增回调，由应用在状态变化（或每轮比较快照）时重新调用并交给应答器。
 - **名字**：实例名 = DID 22 位小写十六进制；主机名 = DID 后 6 字节 12 位小写十六进制 + `.local`；服务类型 `_ISp._udp` / `_ISo._udp`，应答中拼成 `_ISp._udp.local` 等全名。
@@ -164,7 +164,7 @@
 
 `samples/common/gb_sample.c` 提供统一运行器：解析命令行、加载凭据 JSON、打开 UDP 端口；先创建临时产品实例并通过 `gb_server_config_init_from_product()` 读取模型元数据初始化配置，再通过 `gb_device_create()` 一次性创建设备（`gb_server` + 生成产品代码），调用设备 `setup` 并 `gb_device_sync_properties()` 初始化模型值，打开可选 mDNS 应答器并发布当前通告，打印设备信息，然后循环执行 `gb_udp_receive` → `gb_server_handle_datagram` → `gb_server_tick` → 设备 `tick(gb_device *, user, now_ms)` → mDNS 状态刷新与 `gb_mdns_service_poll`；退出时先 `gb_mdns_service_close()` 发送 goodbye，再调用 `gb_device_destroy()` 同时释放 server。应用局部状态变化时调用 `gb_device_notify_property()`，生成的事件函数使用 `gb_device_product(device)` 发送。`--no-mdns` 关闭 mDNS 通告，5353 绑定失败时只输出 warning。状态回调与每轮快照比较共同触发 `sample_mdns_refresh()`，按 `gb_mdns_advertisement_from_server()` 结果调用 `advertise` 或 `stop`，切换时打印 `[mDNS]` 日志。
 
-`samples/common/gb_sample.c` 把 `gb_qr_encode()` 生成的附录 E.1 payload 做 URL 编码后打印为网页链接（`QR link`），默认指向 `https://gb-iish.github.io/gb-core/qrcode.html?data=...`，可用 `--qr-url URL` 覆盖页面地址；交互式终端（非 `TERM=dumb`）输出 OSC 8 可点击链接。`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，从 `?data=` 或 `#data=` 读取 payload，在浏览器本地生成 SVG 二维码：内置 QR Code Model 2 编码器采用字节模式、ECC M、版本 1~8、最多 152 字节、4 模块静区并自动选择掩码，不依赖第三方库或外部接口；缺少参数或数据过长时显示错误。`site/index.html` 是站点首页，提供 C 版本协议栈的实现介绍、架构说明、快速开始、集成与移植指南以及文档链接；`.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时将 `site/` 部署到 GitHub Pages。这些网页仅用于项目介绍与示例配网辅助，不进入 `gbcore`/`gbdevice` 或嵌入式固件构建。
+`samples/common/gb_sample.c` 把 `gb_qr_encode()` 生成的附录 E.1 payload 做 URL 编码后打印为网页链接（`QR link`），默认指向 `https://gb-iish.github.io/iish-core/qrcode.html?data=...`，可用 `--qr-url URL` 覆盖页面地址；交互式终端（非 `TERM=dumb`）输出 OSC 8 可点击链接。`site/qrcode.html` 与 `site/qrcode.js` 是纯静态页面，从 `?data=` 或 `#data=` 读取 payload，在浏览器本地生成 SVG 二维码：内置 QR Code Model 2 编码器采用字节模式、ECC M、版本 1~8、最多 152 字节、4 模块静区并自动选择掩码，不依赖第三方库或外部接口；缺少参数或数据过长时显示错误。`site/index.html` 是站点首页，提供 C 版本协议栈的实现介绍、架构说明、快速开始、集成与移植指南以及文档链接；`.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时将 `site/` 部署到 GitHub Pages。这些网页仅用于项目介绍与示例配网辅助，不进入 `gbcore`/`gbdevice` 或嵌入式固件构建。
 
 ## 测试
 
@@ -176,4 +176,4 @@
 - `tests/test_mdns.c`：验证 `_ISp` / `_ISo` TXT 字段与顺序、ExtendData 为空与超长截断、状态推导与 `gb_server_set_acl` / 窗口开关 / 恢复出厂切换、PTR/SRV/TXT/A/ANY 与元查询应答、QU 位与大小写、压缩指针与去重、截断/畸形/容量不足输入、无 IPv4 时省略 A 记录、通告与 goodbye 的 TTL；仅链接 `gbcore`，不依赖 UDP socket。
 - `tests/test_device.c`：通过 `gb_device_create()` 将生成照明产品代码、`gbdevice` 与真实 `gb_server` 组合，验证初始属性同步、getter/setter 钩子、动作处理器与 `gb_device_notify_property()` 经生成产品回写 GB 模型的链路，以及 gb_device 同时拥有并销毁 server。
 
-测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若相邻仓库存在 `gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。
+测试可在 AddressSanitizer / UndefinedBehaviorSanitizer 下运行（`-DGB_ENABLE_SANITIZERS=ON`）。若相邻仓库存在 `iish-core-swift/Sources/GBCrypto/Resources/test_credentials.json`，CMake 会定义 `GB_TEST_CREDENTIALS_JSON`，栈测试自动启用证书链与签名验证分支。

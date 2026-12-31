@@ -1,6 +1,6 @@
 # 移植指南（RTOS / MCU / ESP32）
 
-`gb-core` 的核心库（`gbcore`）只依赖 C99 标准库与本仓库内置的 `src/base/`、`src/model/`、`src/stack/` 源码；OS 相关能力只通过 `gb_platform` 适配层访问。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发适配。设备集成统一使用 `gbdevice`（把 `gb-device-generator` 生成的 `GbProduct` 产品代码与 GB 协议栈绑定），它不依赖 `gbudp` 或操作系统 API，也不需要任何外部子模块。
+`iish-core` 的核心库（`gbcore`）只依赖 C99 标准库与本仓库内置的 `src/base/`、`src/model/`、`src/stack/` 源码；OS 相关能力只通过 `gb_platform` 适配层访问。桌面平台已内置实现；移植到 ESP32、其他 MCU 或 RTOS 时，主要需要提供随机数、单调时钟与网络收发适配。设备集成统一使用 `gbdevice`（把 `gb-device-generator` 生成的 `GbProduct` 产品代码与 GB 协议栈绑定），它不依赖 `gbudp` 或操作系统 API，也不需要任何外部子模块。
 
 ## 1. 平台适配层
 
@@ -52,7 +52,7 @@ target_compile_definitions(my_device PRIVATE GB_PLATFORM_USER)
 
 ### ESP-IDF
 
-ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 gb-core 作为 ESP-IDF component（例如放到 `components/gb-core`），在组件 `CMakeLists.txt` 中：
+ESP-IDF 会自动定义 `ESP_PLATFORM`，平台实现直接可用。可以将 iish-core 作为 ESP-IDF component（例如放到 `components/iish-core`），在组件 `CMakeLists.txt` 中：
 
 - 头文件路径加入 `include`（公共头文件位于 `include/gbcore/` 下的 base / model / stack 命名空间，内部子目录与 `src/` 一一对应）；
 - `gbcore` 源码加入 `src/base/`、`src/model/` 与 `src/stack/`（不含 `src/stack/device/gb_device.c`、`src/stack/platform/gb_udp.c` 与 `src/stack/platform/gb_mdns_service.c`）；
@@ -164,11 +164,11 @@ for (;;) {
    - `available_result(user, ret_code)`：`0x62` 的 `0x63` 响应到达时回调，用于重试/记录。
 2. **主动上报**：在应用主任务（与其它 `gb_server_*` 调用同一任务串行执行）中调用：
    - `gb_server_ota_report_available(server, has_update, new_version, release_note)` 发送 `0x62`（不排队，无活动 READ 会话返回 false；`has_update=true` 时 `new_version` 必填 ≤64 字节，`release_note` 可选 ≤255 字节）；
-   - `gb_server_ota_report_progress(server, progress)`（0–100）与 `gb_server_ota_report_result(server, success, errno_code, new_version)` 发送 `0x6C`；无 READ 会话时 gb-core 记录 pending（最终结果优先），在下次会话建立时自动补发。最终结果只应上报一次，平台可在发送后尽快调用 `gb_server_ota_set_status()` 同步状态并清除 gb-core 待发标志，避免重复补发；
+   - `gb_server_ota_report_progress(server, progress)`（0–100）与 `gb_server_ota_report_result(server, success, errno_code, new_version)` 发送 `0x6C`；无 READ 会话时 iish-core 记录 pending（最终结果优先），在下次会话建立时自动补发。最终结果只应上报一次，平台可在发送后尽快调用 `gb_server_ota_set_status()` 同步状态并清除 iish-core 待发标志，避免重复补发；
    - `gb_server_ota_set_status(server, &status)` 设置/恢复任务状态（例如重启后从持久化存储读回最终结果）；`gb_server_ota_get_status()` 读取当前状态。
 3. **权限**：IF-12 请求只在已建立的安全会话内处理；`0x64`/`0x6D` 需 READ 权限，`0x66`/`0x68`/`0x6A` 需 CONTROL 权限，不足返回 `15 ERR_UNAUTHORIZED`；`0x68`–`0x6B` 是路径 B/C，路径 A 设备对控制会话返回 `37 ERR_NOT_SUPPORTED`。`0x62` / `0x6C` 发送给所有处于活动 READ 权限会话的控制单元。
 4. **持久化与恢复**：平台应把任务（`job_id`、目标版本、进度）与最终结果（成功/失败、`errno_code`、版本）存入 NVS 等非易失存储；重启后调用 `gb_server_ota_set_status()` 恢复，控制单元可随时用 `0x6D/0x6E` 查询，最终结果在 READ 会话建立后补发。
-5. **平台不需要实现的部分**：TLV8 编解码、`0x66` 字段校验（`Size`/`Hash` 32 字节/`HashAlg` 仅 SM3=1 或 SHA256=2/`CurrentVersion`/`NewVersion` ≤64/`Url` 必须 `https://` 且 ≤255/`ReleaseNote`/`Extend` ≤255）、`JobID` 生成与 `0x67` 响应编码、状态机字段与延迟补报均由 gb-core 负责。HTTPS 下载、SHA-256 校验、写 Flash、设置启动分区与 rollback 由平台实现（ESP32 可参考 `gb-device-lightbulb-esp32` 的 `main/ota.c`）。
+5. **平台不需要实现的部分**：TLV8 编解码、`0x66` 字段校验（`Size`/`Hash` 32 字节/`HashAlg` 仅 SM3=1 或 SHA256=2/`CurrentVersion`/`NewVersion` ≤64/`Url` 必须 `https://` 且 ≤255/`ReleaseNote`/`Extend` ≤255）、`JobID` 生成与 `0x67` 响应编码、状态机字段与延迟补报均由 iish-core 负责。HTTPS 下载、SHA-256 校验、写 Flash、设置启动分区与 rollback 由平台实现（ESP32 可参考 `iish-lightbulb-esp32` 的 `main/ota.c`）。
 
 ## 3. 内存与资源
 
@@ -200,4 +200,4 @@ for (;;) {
 - [ ] 预留足够堆空间，并按产品需要调整对端数、会话数、ACL 上限与可靠传输接收缓冲。
 - [ ] 设备入口只调用 `gb_device_create()` 并用 `gb_device_server()` 取得 server，退出时调用 `gb_device_destroy()`。
 - [ ] 在目标平台运行冒烟测试：同步握手、产品信息明文读取、PBKDF/PAKE 关联、会话建立、属性读写、上报与恢复出厂；同时验证 `gb_device_sync_properties()`、远端写/动作与本地 `gb_device_notify_property()` 上报。
-- [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；MIC 为 IP 8 字节 / 非 IP（BLE 等）4 字节；`test_transport` 内置由 `gb-core-swift` 生成的已知答案帧向量用于回归。
+- [ ] 与控制端/移动端联调时确认加密会话帧互通。会话 Nonce 按表 8-8-7 为 12 字节（`Direction(1) || SessionFlag(1) || SessionID(2 LE) || MsgID(4 LE) || 0x00[4]`）；MIC 为 IP 8 字节 / 非 IP（BLE 等）4 字节；`test_transport` 内置由 `iish-core-swift` 生成的已知答案帧向量用于回归。

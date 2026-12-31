@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="gb-core：GB/T 46456 第 1 部分（局域网接入要求）设备端协议栈的跨平台 C99 实现。">
-<title>gb-core · GB/T 46456 设备端协议栈（C99）</title>
+<meta name="description" content="iish-core：GB/T 46456 第 1 部分（局域网接入要求）设备端协议栈的跨平台 C99 实现。">
+<title>iish-core · GB/T 46456 设备端协议栈（C99）</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -481,7 +481,7 @@
   <div class="wrap nav-inner">
     <a class="brand" href="#top">
       <span class="brand-mark">GB</span>
-      <span>gb-core</span>
+      <span>iish-core</span>
     </a>
     <nav class="nav-links" aria-label="页面导航">
       <a href="#features">特性</a>
@@ -502,7 +502,7 @@
         <p class="eyebrow">GB/T 46456 第 1 部分 · 局域网接入要求</p>
         <h1>设备端协议栈的<br>C99 跨平台实现</h1>
         <p class="hero-lead">
-          <strong>gb-core</strong> 面向设备侧实现 GB/T 46456 智能家居互联互通协议：
+          <strong>iish-core</strong> 面向设备侧实现 GB/T 46456 智能家居互联互通协议：
           覆盖配网关联、SPAKE2+ / Attestation、安全会话、可靠传输、物模型查询与
           属性 / 动作 / 事件交互。核心只依赖 C99 标准库与可替换平台适配层，
           可运行于 macOS、Windows、Linux、RTOS 与 ESP32 等 MCU。
@@ -512,12 +512,12 @@
           <span class="badge">macOS / Windows / Linux</span>
           <span class="badge">RTOS / ESP32</span>
           <span class="badge">4 个示例设备</span>
-          <span class="badge">与 gb-core-swift 互通</span>
+          <span class="badge">与 iish-core-swift 互通</span>
         </div>
         <div class="actions">
           <a class="button primary" href="#quickstart">快速开始</a>
           <a class="button" href="#integration">查看集成方式</a>
-          <a class="button" href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">GitHub 仓库</a>
+          <a class="button" href="https://github.com/gb-iish/iish-core" rel="noopener noreferrer">GitHub 仓库</a>
         </div>
       </div>
 
@@ -643,7 +643,7 @@ gb_server_tick(server, gb_platform_monotonic_ms());</code></pre>
         <h2>分层架构</h2>
         <p>设备统一通过生成代码与 <code>gb_device_create()</code> 接入；应用只需提供收发回调、事件循环，以及 <code>product_impl.c</code> 中的属性读写与动作实现。</p>
       </div>
-      <div class="arch" aria-label="gb-core 分层架构图">
+      <div class="arch" aria-label="iish-core 分层架构图">
         <div class="arch-row">
           <div class="arch-label">应用与示例</div>
           <div class="arch-boxes">
@@ -700,8 +700,8 @@ gb_server_tick(server, gb_platform_monotonic_ms());</code></pre>
             <span>构建、测试并运行照明示例</span>
             <span>macOS / Linux</span>
           </div>
-<pre><code>git clone https://github.com/gb-iish/gb-core.git
-cd gb-core
+<pre><code>git clone https://github.com/gb-iish/iish-core.git
+cd iish-core
 cmake -S . -B build -DGB_BUILD_TESTS=ON -DGB_WARNINGS_AS_ERRORS=ON
 cmake --build build -j
 ctest --test-dir build --output-on-failure
@@ -744,7 +744,7 @@ ctest --test-dir build --output-on-failure
     <section id="integration">
       <div class="section-head">
         <h2>开发者集成</h2>
-        <p>gb-core 只保留一条设备集成路径：<code>model.json</code> → 生成设备代码 → 在 <code>product_impl.c</code> 中实现读属性、写属性与执行方法。协议栈创建以及属性 / 动作 / 事件对接全部由 <code>gb_device_create()</code> 自动完成。</p>
+        <p>iish-core 只保留一条设备集成路径：<code>model.json</code> → 生成设备代码 → 在 <code>product_impl.c</code> 中实现读属性、写属性与执行方法。协议栈创建以及属性 / 动作 / 事件对接全部由 <code>gb_device_create()</code> 自动完成。</p>
       </div>
       <div class="grid">
         <div class="code-card">
@@ -807,8 +807,8 @@ gb_device_destroy(device);</code></pre>
       </div>
       <p class="code-note">
         应用不需要手写模型表，也不需要注册属性钩子或动作处理器；生成的 <code>GbProduct</code> 树同时提供协议元数据与设备回调，<code>gb_server_create()</code>、<code>gb_server_set_property_hooks()</code>、<code>gb_server_set_action_handler()</code> 等底层接口仅供 gbdevice 内部与协议测试使用。
-        完整 API 说明见 <a href="https://github.com/gb-iish/gb-core/blob/main/README.md" rel="noopener noreferrer">README.md</a> 与
-        <a href="https://github.com/gb-iish/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">doc/DESIGN.md</a>。
+        完整 API 说明见 <a href="https://github.com/gb-iish/iish-core/blob/main/README.md" rel="noopener noreferrer">README.md</a> 与
+        <a href="https://github.com/gb-iish/iish-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">doc/DESIGN.md</a>。
       </p>
     </section>
 
@@ -828,7 +828,7 @@ gb_device_destroy(device);</code></pre>
           <div>
             <h3>运行生成脚本</h3>
             <p>macOS / Linux：<code>./gen.sh</code>（可用 <code>--only lighting</code> 只生成指定示例）；Windows：<code>gen.bat</code>。脚本包装 <code>python3 tools/generate_samples.py</code>。</p>
-            <p>重新生成需要 Node.js ≥ 18、已安装的 <code>gb-device-generator</code>（<code>npm install -g gb-device-generator</code>，也可通过 <code>--generator</code>、<code>$GB_DEVICE_GENERATOR</code> 或 <code>../gb-device-generator/dist/cli.js</code> 指定）与 Python 3。</p>
+            <p>重新生成需要 Node.js ≥ 18、已安装的 <code>gb-device-generator</code>（<code>npm install -g gb-device-generator</code>，也可通过 <code>--generator</code>、<code>$GB_DEVICE_GENERATOR</code> 或 <code>../iish-generator/dist/cli.js</code> 指定）与 Python 3。</p>
           </div>
         </div>
         <div class="step">
@@ -898,7 +898,7 @@ gb_device_destroy(device);</code></pre>
         <strong>嵌入式构建选项：</strong>
         <code>GB_BUILD_UDP=OFF</code>、<code>GB_BUILD_SAMPLES=OFF</code>、<code>GB_BUILD_TESTS=OFF</code>、<code>GB_INSTALL=OFF</code>。
         关闭 UDP 时仍会构建 <code>gbcore</code>、<code>gbdevice</code> 与测试套件。
-        详细清单见 <a href="https://github.com/gb-iish/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">doc/PORTING.md</a>。
+        详细清单见 <a href="https://github.com/gb-iish/iish-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">doc/PORTING.md</a>。
       </div>
     </section>
 
@@ -948,24 +948,24 @@ gb_device_destroy(device);</code></pre>
         <p>仓库文档与标准规范参考。</p>
       </div>
       <div class="link-grid">
-        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/README.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/iish-core/blob/main/README.md" rel="noopener noreferrer">
           <strong>README.md</strong>
           <span>功能总览、构建选项、示例运行参数与集成示例</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/iish-core/blob/main/doc/DESIGN.md" rel="noopener noreferrer">
           <strong>doc/DESIGN.md</strong>
           <span>模块划分、协议分层、状态机、TLV 约定与测试说明</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/iish-core/blob/main/doc/PORTING.md" rel="noopener noreferrer">
           <strong>doc/PORTING.md</strong>
           <span>平台适配、ESP32 / RTOS / MCU 集成、内存与裁剪建议</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-iish/gb-core/blob/main/AGENTS.md" rel="noopener noreferrer">
+        <a class="link-card" href="https://github.com/gb-iish/iish-core/blob/main/AGENTS.md" rel="noopener noreferrer">
           <strong>AGENTS.md</strong>
           <span>仓库约束、物模型生成流程与协议实现要点（避坑清单）</span>
         </a>
-        <a class="link-card" href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">
-          <strong>GitHub · gb-core</strong>
+        <a class="link-card" href="https://github.com/gb-iish/iish-core" rel="noopener noreferrer">
+          <strong>GitHub · iish-core</strong>
           <span>源码、Issues 与 Releases</span>
         </a>
         <a class="link-card" href="qrcode.html">
@@ -980,12 +980,12 @@ gb_device_destroy(device);</code></pre>
 <footer>
   <div class="wrap footer-inner">
     <div>
-      <strong>gb-core</strong> · GB/T 46456 第 1 部分设备端协议栈 · C99
+      <strong>iish-core</strong> · GB/T 46456 第 1 部分设备端协议栈 · C99
     </div>
     <div class="footer-links">
       <a href="#top">回到顶部</a>
       <a href="qrcode.html">配网二维码</a>
-      <a href="https://github.com/gb-iish/gb-core" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/gb-iish/iish-core" rel="noopener noreferrer">GitHub</a>
       <span>由 GitHub Actions 自动部署，页面不加载第三方资源</span>
     </div>
   </div>

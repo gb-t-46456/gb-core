@@ -43,7 +43,7 @@ typedef struct gb_mdns_advertisement {
 } gb_mdns_advertisement;
 
 /* Fills the advertisement matching the server state, mirroring
- * GBDeviceServer.refreshAdvertisement() in gb-core-swift:
+ * GBDeviceServer.refreshAdvertisement() in iish-core-swift:
  * ACL non-empty -> associated (_ISo); else window open -> unassociated (_ISp);
  * else nothing to advertise and false is returned (out->kind = NONE). */
 bool gb_mdns_advertisement_from_server(const gb_server *server, uint16_t port,

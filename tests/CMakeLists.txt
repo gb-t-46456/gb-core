@@ -5,10 +5,10 @@ set(GB_TEST_SOURCES
     test_stack.c
 )
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
-    set(GB_TEST_CREDENTIALS_JSON "${CMAKE_CURRENT_SOURCE_DIR}/../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
-    set(GB_TEST_CREDENTIALS_JSON "${CMAKE_CURRENT_SOURCE_DIR}/../../gb-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../iish-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
+    set(GB_TEST_CREDENTIALS_JSON "${CMAKE_CURRENT_SOURCE_DIR}/../iish-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../iish-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
+    set(GB_TEST_CREDENTIALS_JSON "${CMAKE_CURRENT_SOURCE_DIR}/../../iish-core-swift/Sources/GBCrypto/Resources/test_credentials.json")
 else()
     set(GB_TEST_CREDENTIALS_JSON "")
 endif()

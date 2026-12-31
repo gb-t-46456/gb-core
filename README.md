@@ -1,4 +1,4 @@
-# gb-core
+# iish-core
 
 GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）**设备端**协议栈的跨平台 C99 实现。
 
@@ -9,11 +9,11 @@ GB 智能家居互联互通（GB/T 46456 第 1 部分：局域网接入要求）
 - **编解码**：字节序、变长长度、业务 TLV / 嵌套 TLV / TLV8、属性值线上格式、CBOR（本地模型）。
 - **密码学**：SHA-256、HMAC、HKDF、PBKDF2、AES-128-CCM、P-256（ECDH / ECDSA）、SPAKE2+、设备凭据与证书链。
 - **配网二维码**：附录 E.1 表 E.1 载荷、CRC16/IH、E.1.7 口令、base64url、`m` 厂商扩展，兼容解析旧版 `gb://?...`。
-- **mDNS 通告（8.1.1.5）**：`gbcore` 内置纯 C99 的 DNS-SD 报文编解码（`_ISp._udp` 未关联 / `_ISo._udp` 已关联，TXT 字段与设备状态规则与 `gb-core-swift` 一致）；可选 `gbudp` 应答器在 UDP 5353 应答 PTR/SRV/TXT/A 查询，启动通告、周期重发与 goodbye 撤销。
+- **mDNS 通告（8.1.1.5）**：`gbcore` 内置纯 C99 的 DNS-SD 报文编解码（`_ISp._udp` 未关联 / `_ISo._udp` 已关联，TXT 字段与设备状态规则与 `iish-core-swift` 一致）；可选 `gbudp` 应答器在 UDP 5353 应答 PTR/SRV/TXT/A 查询，启动通告、周期重发与 goodbye 撤销。
 - **物模型与代码生成**：设备功能由 `samples/*/model.json` 描述，`tools/generate_samples.py` 调用 `gb-device-generator` 生成完整的 `GbProduct` 产品模型代码（`samples/<name>/gen/device/c/`）；`GbProduct` 树同时保存全部协议元数据，运行时校验与 CBOR 本地模型查询直接由它派生。
 - **单一设备集成路径**：`gbdevice`（公开头文件 `gbcore/stack/device/gb_device.h`）通过 `gb_device_create()` 创建协议栈并绑定生成的产品代码；开发者只需在 `product_impl.c` 中实现 `impl/product_impl.h` 声明的读属性、写属性与执行方法。
 - **传输层**：传输帧编解码、可靠传输（同步握手、分片、ACK、重传、重组、不可靠帧透传）。
-- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `gb-core-swift` 一致；IP 承载 MIC 8 字节，BLE/SLE/SLB 非 IP 承载 MIC 4 字节）、MsgID 重放检查。
+- **安全会话**：明文/加密帧、MsgHeader 混淆、AES-CCM 加解密（12 字节会话 Nonce，与标准及 `iish-core-swift` 一致；IP 承载 MIC 8 字节，BLE/SLE/SLB 非 IP 承载 MIC 4 字节）、MsgID 重放检查。
 - **设备端协议栈**：配置关联（PBKDF → PAKE → Attest → Provision）、ACL 查询/删除、会话建立/关闭、产品信息、本地模型分段查询、属性读写/定时写、动作调用/定时调用、属性上报、事件上报、心跳、配置关联窗口与恢复出厂。
 - **BLE 配网（7.1.5 / 8.1.2.1 / 8.10）**：BLE 广播载荷构造/解析（表 8-1-7：Flags + Service Data 0xFFF0，27–31 字节，含 ProductInfoQueryID 或 ExtendData）；GATT STP 帧入口 `gb_server_handle_ble_frame()`（MSS = ATT_MTU − 7）与断连清理 `gb_server_ble_disconnected()`；NetConfigReq/Resp/Result（`0x4F/0x50/0x51`，TLV8 凭据、回调与 `gb_server_report_netconfig_result()`）。
 - **IF-12 OTA（8.12，路径 A）**：`gb_server_ota.c` 提供控制端/设备 OTA 协议：`0x62/0x63` 可用更新上报与确认（TxID 匹配后回调应用）、`0x64/0x65` 当前版本查询、`0x66/0x67` 升级命令（TLV8 参数）与升级决策、`0x6C` 进度/最终结果上报、`0x6D/0x6E` 任务状态查询；路径 B/C 的 `0x68–0x6B` 返回 `NOT_SUPPORTED(37)`。应用通过 `gb_server_set_ota_callbacks()` 注册当前版本、升级决策、状态查询与 0x63 结果回调，并用 `gb_server_ota_report_available()/report_progress()/report_result()` 主动上报；无读权限会话时进度与最终结果缓存到读会话建立后补发（`0x62` 不缓存），任务状态持久化由应用负责（`gb_server_ota_set_status()/get_status()`）。
@@ -55,7 +55,7 @@ doc/PORTING.md         RTOS / MCU（ESP32 等）移植指南
 ## 依赖
 
 - C99 编译器与 CMake ≥ 3.16。
-- 重新生成示例代码需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，也可用 `--generator`、`$GB_DEVICE_GENERATOR` 或 PATH 指定；若存在 `../gb-device-generator/dist/cli.js` 也会自动使用）以及 Python 3；日常构建使用仓库中已提交的生成代码，无需安装这些工具。
+- 重新生成示例代码需要 Node.js >= 18、`gb-device-generator`（`npm install -g gb-device-generator`，也可用 `--generator`、`$GB_DEVICE_GENERATOR` 或 PATH 指定；若存在 `../iish-generator/dist/cli.js` 也会自动使用）以及 Python 3；日常构建使用仓库中已提交的生成代码，无需安装这些工具。
 - `gbudp` 可选模块在 POSIX 使用 socket，在 Windows 使用 Winsock2；不需要网络栈适配器的 MCU 可以关闭它。
 
 ## 构建与测试
@@ -128,7 +128,7 @@ ctest --test-dir build-sanitize --output-on-failure
 --passcode CODE     11 位 E.1.7 静态口令
 --did HEX           22 位十六进制 DID
 --credentials FILE  设备凭据 JSON（可选，启用 Attestation 签名与证书链）
---qr-url URL        二维码网页地址（默认 https://gb-iish.github.io/gb-core/qrcode.html）
+--qr-url URL        二维码网页地址（默认 https://gb-iish.github.io/iish-core/qrcode.html）
 --no-window         启动时关闭配置关联窗口
 --window SECONDS    配置关联窗口时长（默认 600 秒）
 --no-mdns           关闭 mDNS 通告（默认开启，仅 gb_udp 可用时生效）
@@ -147,8 +147,8 @@ ctest --test-dir build-sanitize --output-on-failure
 `site/index.html` 是项目首页，包含 C 版本协议栈的实现概览、分层架构、快速构建与测试命令、开发者集成示例、物模型代码生成流程、移植说明与文档索引；`site/qrcode.html` 与 `site/qrcode.js` 提供配网二维码页面。它们由 `.github/workflows/pages.yml` 在 push 到 `main` 或手动触发时部署到 GitHub Pages（需在仓库 Settings → Pages 中将 Source 设为 GitHub Actions）。访问：
 
 ```
-https://gb-iish.github.io/gb-core/
-https://gb-iish.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
+https://gb-iish.github.io/iish-core/
+https://gb-iish.github.io/iish-core/qrcode.html?data=<URL 编码后的 payload>
 ```
 
 即可显示二维码；也接受 `#data=<payload>`（payload 只留在浏览器本地，不随请求发送到服务器）。页面在浏览器本地生成 SVG 二维码，不加载第三方资源；缺少参数或 payload 超过 152 字节时会显示提示。`--qr-url URL` 可覆盖页面地址，便于本地预览或私有部署。
@@ -168,7 +168,7 @@ https://gb-iish.github.io/gb-core/qrcode.html?data=<URL 编码后的 payload>
 
 第 1 部分 8.1.1.5 的局域网发现使用 mDNS/DNS-SD：
 
-- 未关联且配置关联窗口打开：发布 `_ISp._udp.local`；已关联（ACL 非空）：发布 `_ISo._udp.local`；窗口关闭且无 ACL：不通告。该状态规则与 `gb-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 一致。
+- 未关联且配置关联窗口打开：发布 `_ISp._udp.local`；已关联（ACL 非空）：发布 `_ISo._udp.local`；窗口关闭且无 ACL：不通告。该状态规则与 `iish-core-swift` 的 `GBDeviceServer.refreshAdvertisement()` 一致。
 - 实例名为 22 位小写十六进制 DID（`<DID>._ISp._udp.local`），主机名为 DID 后 6 字节的 12 位小写十六进制加 `.local`。
 - `_ISp` TXT：`Version`、`DeviceID`、`BrandID`、`CategoryID`、`DescriptionCode`、`Capability`、`ProductInfoQueryID`，`config.extend_data` 非空时追加 `ExtendData`（≤64 字符）；`_ISo` TXT：`Version`、`Capability`、`ProductInfoQueryID`、`ModelID`（小写 hex）、`HeartbeatPeriod`。记录 TTL 120 秒（≥120），SRV/TXT/A 带 cache-flush 位。
 - 应答 PTR/SRV/TXT/A/ANY 查询与 `_services._dns-sd._udp.local` 服务枚举元查询；启动与状态变化时发送非请求通告（PTR/SRV/TXT/A），之后每 60 秒重发，切换或停止时发送 TTL=0 的 goodbye。
@@ -207,7 +207,7 @@ gb_mdns_service_poll(mdns, now_ms);
 
 ## 集成方式
 
-gb-core 只保留一条设备集成路径：**model.json → 生成设备代码 → 实现读属性 / 写属性 / 执行方法**。设备应用不需要手写模型表，也不需要自行注册属性钩子或动作处理器。
+iish-core 只保留一条设备集成路径：**model.json → 生成设备代码 → 实现读属性 / 写属性 / 执行方法**。设备应用不需要手写模型表，也不需要自行注册属性钩子或动作处理器。
 
 1. 编写 `model.json`，运行 `./gen.sh`（Windows 用 `gen.bat`）生成 `gen/device/c/`。
 2. 在 `product_impl.c` 中实现 `gen/device/c/impl/product_impl.h` 声明的 getter、setter 与 `invoke_*` 动作函数。
@@ -310,4 +310,4 @@ gb_server_ota_set_status(server, &persisted_status);
 
 ## 规范参考
 
-实现依据 GB/T 46456 第 1 部分《局域网接入要求》与第 4 部分物模型相关约定；设备模型描述与凭据格式以本仓库代码及 `gb-core-swift` 的实现为准。
+实现依据 GB/T 46456 第 1 部分《局域网接入要求》与第 4 部分物模型相关约定；设备模型描述与凭据格式以本仓库代码及 `iish-core-swift` 的实现为准。

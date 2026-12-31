@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-#define GB_SAMPLE_QR_PAGE_URL "https://gb-iish.github.io/gb-core/qrcode.html"
+#define GB_SAMPLE_QR_PAGE_URL "https://gb-iish.github.io/iish-core/qrcode.html"
 
 static volatile sig_atomic_t g_stop_requested = 0;
 
@@ -90,7 +90,7 @@ static bool parse_ipv4(const char *text, uint8_t out[4])
 }
 
 /* Re-advertises _ISp/_ISo whenever the ACL or association window changed,
- * mirroring GBDeviceServer.refreshAdvertisement() in gb-core-swift. */
+ * mirroring GBDeviceServer.refreshAdvertisement() in iish-core-swift. */
 static void sample_mdns_refresh(sample_runtime *rt, gb_server *server,
                                 uint16_t port)
 {

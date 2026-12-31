@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(gbcore
         VERSION 1.0.0
         DESCRIPTION "GB/T 46456 device-side protocol stack for constrained and cross-platform C99 targets"
-        HOMEPAGE_URL "https://github.com/gb-iish/gb-core"
+        HOMEPAGE_URL "https://github.com/gb-iish/iish-core"
         LANGUAGES C)
 
 # ---------------------------------------------------------------------------
